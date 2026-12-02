@@ -1,6 +1,6 @@
 # Pending file (intake of /wh:implementation)
 
-One file per open item of the owner, `P-NNN-<slug>.md`, in `<clone root>/pending/`, the only folder `/wh:implementation` reads by itself (the owner may point one run at another folder, or describe an item in the request instead). The folder is local to the clone: gitignored, never committed, absent from every worktree; agents read and write it by absolute path under the clone root. The structurer or the owner writes a file, the enricher refines it, and it moves to the `done/` subfolder when it lands (`status: done`; the closing commit cites the id, which is never reused) or when the owner drops it.
+One file per open item of the owner, `P-NNN-<slug>.md`, in `<clone root>/pending/`, the only folder `/wh:implementation` reads by itself (the owner may point one run at another folder, or describe an item in the request instead). The folder is local to the clone: gitignored, never committed, absent from every worktree; agents read and write it by absolute path under the clone root. A capture session (`/wh:pending`), the structurer or the owner writes a file, the enricher refines it, and it moves to the `done/` subfolder when it lands (`status: done`; the closing commit cites the id, which is never reused) or when the owner drops it.
 
 ## Format
 
@@ -36,7 +36,9 @@ What the owner still decides, one `- <question>` per line; an answered one stays
 ```
 
 ## Who writes what
+- **Capture session** (`/wh:pending`): each message of the owner → one file per item (or an edit of the file it adds to), with Locations from a short lookup; no design, nothing committed.
 - **Structurer** (`impl-structure`): the owner's raw request → files, in the clone's pending folder; nothing is committed.
 - **Enricher**: confirms each line of Locations with `[code file:line]` and corrects the file in place.
+- **`/wh:plan`**: consolidates open files into a plan and stops; the files stay `status: open`, and the link is the marker `<root>/.impl/<slug>/consolidated`, not a line of the file (`PLANNED.md`).
 - **Close step**: landed files move to `done/`; open items become new files numbered by `${CLAUDE_PLUGIN_ROOT}/skills/implementation/scripts/intake.sh <root> --next`.
 - **Owner**: by hand, any time.

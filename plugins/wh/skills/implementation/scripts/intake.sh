@@ -2,8 +2,9 @@
 # Intake of /wh:implementation, deterministic: decides between a pending-file intake and a raw-text intake,
 # resolves the pending files and the slug, or gives the next free pending id. `KEY=VALUE` lines on stdout.
 #
-#   intake.sh <root> [--dir <folder>] [<P-NNN | path.md | text>…]   PENDING_DIR=, INTAKE=file|raw, PENDING=, SLUG=, INTAKE OK
-#   intake.sh <root> [--dir <folder>] --next                       P-NNN (highest id in the folder, its done/ or the git history + 1)
+#   intake.sh <root> [--dir <folder>] [--no-plan] [<P-NNN | path.md | text>…]
+#                                             PENDING_DIR=, INTAKE=file|raw|plan, PENDING=, SLUG=, INTAKE OK
+#   intake.sh <root> [--dir <folder>] --next   P-NNN (highest id in the folder, its done/ or the git history + 1)
 #
 # Pending folder: <root>/pending/, always; `--dir <folder>` (relative to <root>, or absolute) redirects this call to a
 # folder the owner named, which must exist. pending/ is created when missing, is local to the clone and never
@@ -12,10 +13,16 @@
 # lines hold the line `status: open`. Every token resolved (an id with exactly one P-NNN-*.md, or a .md inside the
 # folder) = file intake; any other token = raw intake (the owner describing an item), the resolved files listed as
 # merge targets. Arguments that only say "all" (`all`, `todas as pendências`, `every open item`) = no argument.
+# A plan /wh:plan already consolidated (<root>/.impl/<slug>/consolidated, written by plan_state.sh, beside a PLAN.md)
+# counts while every pending file it lists is still an open file of the folder. A file intake that such a plan
+# covers is `INTAKE=plan`: SLUG= and PENDING= are the plan's, plus UNPLANNED= (open files no plan covers) and
+# OTHER_PLANS= (the other plans, oldest first). With no argument the oldest plan wins; with ids or paths, only the
+# plan that lists exactly those files. `--no-plan` (the call of /wh:plan itself) ignores every plan.
 set -u
 
 fail() { echo "INTAKE FAILED: $*"; exit 1; }
-usage() { echo "INTAKE FAILED: usage: intake.sh <root> [--dir <folder>] [<P-NNN | path.md | text>…] | intake.sh <root> [--dir <folder>] --next"; exit 2; }
+usage() { echo "INTAKE FAILED: usage: intake.sh <root> [--dir <folder>] [--no-plan] [<P-NNN | path.md | text>…] | intake.sh <root> [--dir <folder>] --next"; exit 2; }
+is_open() { [ -f "$1" ] && head -n 10 "$1" | grep -qE '^status:[[:space:]]*open[[:space:]]*$'; }
 
 [ $# -ge 1 ] || usage
 [ -d "$1" ] || usage
@@ -39,6 +46,9 @@ else
     }
   fi
 fi
+
+use_plan=1
+if [ "${1:-}" = --no-plan ]; then use_plan=0; shift; fi
 
 if [ $# -eq 1 ] && [ "$1" = --next ]; then
   high=0
@@ -76,10 +86,10 @@ fi
 
 found=()
 intake='file'
+named=$#
 if [ $# -eq 0 ]; then
   for f in "$dir"/P-*.md; do
-    [ -f "$f" ] || continue
-    head -n 10 "$f" | grep -qE '^status:[[:space:]]*open[[:space:]]*$' && found+=("$f")
+    is_open "$f" && found+=("$f")
   done
   [ ${#found[@]} -gt 0 ] || fail "no open pending file in $dir"
 else
@@ -118,8 +128,51 @@ if [ "$intake" = file ]; then
   fi
 fi
 
+# Consolidated plans that still stand, oldest first, as "<date> <slug>" lines.
+unplanned=; others=
+if [ "$intake" = file ] && [ "$use_plan" = 1 ]; then
+  plans=
+  for m in "$root"/.impl/*/consolidated; do
+    [ -f "$m" ] && [ -f "${m%/*}/PLAN.md" ] || continue
+    read -r -a theirs <<< "$(sed -n 's/^PENDING=//p' "$m" | head -n 1)"
+    ok=${#theirs[@]}
+    for f in "${theirs[@]}"; do
+      { [ "${f%/*}" = "$dir" ] && is_open "$f"; } || ok=0
+    done
+    [ "$ok" -gt 0 ] || continue
+    date=$(sed -n 's/^DATE=//p' "$m" | head -n 1)
+    plans+="${date:-0} $(basename "${m%/*}")"$'\n'
+  done
+  chosen=; covered=' '
+  while read -r _ name; do
+    [ -n "$name" ] || continue
+    files=$(sed -n 's/^PENDING=//p' "$root/.impl/$name/consolidated" | head -n 1 | tr ' ' '\n' | LC_ALL=C sort -u | tr '\n' ' ')
+    files=${files% }
+    covered+="$files "
+    if [ -z "$chosen" ] && { [ "$named" -eq 0 ] || [ "$files" = "$pending" ]; }; then
+      chosen=$name; plan_pending=$files
+    else
+      others+="$name "
+    fi
+  done < <(printf '%s' "$plans" | LC_ALL=C sort)
+  if [ -n "$chosen" ]; then
+    if [ "$named" -eq 0 ]; then
+      for f in "${list[@]}"; do
+        case $covered in *" $f "*) ;; *) unplanned+="$f " ;; esac
+      done
+    fi
+    intake=plan; slug=$chosen; pending=$plan_pending
+  else
+    others=
+  fi
+fi
+
 echo "PENDING_DIR=$dir"
 echo "INTAKE=$intake"
 echo "PENDING=$pending"
 echo "SLUG=$slug"
+if [ "$intake" = plan ]; then
+  echo "UNPLANNED=${unplanned% }"
+  echo "OTHER_PLANS=${others% }"
+fi
 echo "INTAKE OK"
