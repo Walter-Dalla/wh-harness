@@ -70,6 +70,8 @@ In a new Claude Code session at the root of your repository:
 | `/wh:adopt` | Onboards a repository: `CLAUDE.md`, profiles, glossary, feature map, `context.json`, `settings.json` |
 | `/wh:profile` | Writes or completes `.claude/profile/_common.md` and one profile per skill, each fact with its source |
 | `/wh:implementation` | A task from request to pull request: analysis, plan, parallel lanes, code QA, final QA, report |
+| `/wh:pending` | Capture mode: from the call on, every message is an item and becomes a pending file in `pending/`; nothing is fixed or planned |
+| `/wh:plan` | Consolidates pending files into an implementation plan and stops; `/wh:implementation` then starts from it, at the execution phase |
 | `/wh:quick` | The light route for a label, a text or a one-line fix: one edit, one check, one commit and the PR; anything larger is sent to `/wh:implementation` |
 | `/wh:cleanup` | Post-run cleanup: executed plans, open items, stale docs, worktrees |
 | `/wh:retro` | Retrospective of a session: candidates to improve the agent's environment, nothing applied |
@@ -97,6 +99,8 @@ flowchart LR
 2. **Execute.** Small tasks run inline. Large ones are split into lanes that own disjoint files and run in parallel worktrees.
 3. **QA.** A fresh reviewer checks each lane's diff before the merge; a final QA runs the full suite on the integrated branch.
 4. **Close.** Retros, a report, updated docs and the pull request. Merging stays with you.
+
+The request can also arrive in steps: `/wh:pending` collects items as you find them, `/wh:plan` turns them into a plan you can read first, and `/wh:implementation` picks that plan up and goes straight to step 2.
 
 Each skill reads its facts at load time from `.claude/profile/`, and cites a profile section (`profile § Tests`), never a command. Without GitHub the delivery is the branch and the merge command instead of a pull request.
 

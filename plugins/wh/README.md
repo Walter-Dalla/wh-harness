@@ -18,6 +18,8 @@ Then run `/wh:adopt` at the root of a repository: it diagnoses what is missing a
 | `/wh:adopt` | onboards a repository: map, profiles, glossary, feature map, `context.json`, `settings.json`, project `Explore` and `Plan` agents |
 | `/wh:profile` | writes or completes `.claude/profile/_common.md` and one profile per skill |
 | `/wh:implementation` | a task from request to pull request: analysis and plan by an enricher subagent, parallel lanes in worktrees, code QA, final QA, retros, report |
+| `/wh:pending` | capture mode: every message from the call on becomes a pending file in `pending/` (one per item, with locations); nothing is fixed, planned or committed |
+| `/wh:plan` | consolidates pending files into an implementation plan (the planning half of `/wh:implementation`) and stops; `/wh:implementation` finds the plan and starts at the execution phase |
 | `/wh:quick` | the light route: a label, a text or a one-line fix as one edit, one check, one commit and the PR, with no subagent; larger changes are sent to `/wh:implementation` |
 | `/wh:cleanup` | post-run cleanup of executed plans, open items, stale docs and worktrees |
 | `/wh:retro` | retrospective of a session: candidates to improve the agent's environment |
