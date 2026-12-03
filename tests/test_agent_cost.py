@@ -16,11 +16,36 @@ import tests.test_scripts as ts
 AGENT_COST = os.path.join(ts.SCRIPTS, 'agent_cost.py')
 
 
-def assistant(msg_id, model, inp, write, read, out, long_write=0):
-    return json.dumps({'type': 'assistant', 'message': {'id': msg_id, 'model': model, 'usage': {
+def assistant(msg_id, model, inp, write, read, out, long_write=0, tools=None):
+    msg = {'id': msg_id, 'model': model, 'usage': {
         'input_tokens': inp, 'cache_creation_input_tokens': write, 'cache_read_input_tokens': read, 'output_tokens': out,
         'cache_creation': {'ephemeral_1h_input_tokens': long_write, 'ephemeral_5m_input_tokens': write - long_write},
-        'service_tier': 'standard'}}})
+        'service_tier': 'standard'}}
+    if tools is not None:
+        msg['content'] = tools
+    return json.dumps({'type': 'assistant', 'message': msg})
+
+
+def tool(name, **args):
+    return {'type': 'tool_use', 'id': 't-' + name, 'name': name, 'input': args}
+
+
+def agent(kind, prompt='x'):
+    return tool('Agent', subagent_type=kind, prompt=prompt, description='d')
+
+
+def bash(command):
+    return tool('Bash', command=command)
+
+
+def req(msg_id, inp, *tools):
+    return assistant(msg_id, 'claude-opus-5-5', inp, 0, 0, 0, tools=list(tools))
+
+
+START = json.dumps({'type': 'user', 'message': {
+    'content': '<command-message>wh:implementation</command-message>\n<command-name>/wh:implementation</command-name>'}})
+PHASE_HEADER = ['', '| Orchestrator phase | Requests | Input | Cache write | Cache read | Output | Share |',
+                '|---|---|---|---|---|---|---|']
 
 
 class AgentCostTest(unittest.TestCase):
@@ -81,6 +106,135 @@ class AgentCostTest(unittest.TestCase):
         self.assertIn('AGENT_COST FAILED: --session', out)
         code, out = self.cost('--session', '../x', '--projects', self.projects)
         self.assertEqual(code, 2)
+
+    def run_cost(self):
+        code, out = self.cost('--session', 's-1', '--cwd', self.cwd, '--projects', self.projects)
+        self.assertEqual(code, 0, out)
+        return out.splitlines()
+
+    def phase_rows(self, lines):
+        """The second table's rows as (phase, requests), after checking its header."""
+        at = lines.index('| Orchestrator phase | Requests | Input | Cache write | Cache read | Output | Share |')
+        self.assertEqual(lines[at - 1:at + 2], PHASE_HEADER)
+        return [(cells[1].strip(), int(cells[2])) for cells in (row.split('|') for row in lines[at + 2:])]
+
+    def test_phase_table_of_a_run(self):
+        self.put('s-1.jsonl', [
+            req('b0', 100),
+            START,
+            req('p1', 200, bash('bash /p/scripts/impl_env.sh demo')),
+            req('p2', 300, agent('wh:impl-enrich')),
+            req('p3', 400, agent('wh:impl-dev')),
+            req('p4', 500, agent('wh:impl-qa', 'Lane: a\nMode: code\n')),
+            req('p5', 600, agent('wh:impl-qa', 'Mode: final\n')),
+            req('p6', 700, bash('python3 -I /p/scripts/report_skeleton.py demo --out x')),
+        ])
+        self.put('s-1/subagents/agent-a1.jsonl', [assistant('x1', 'claude-sonnet-5-5', 2200, 0, 0, 0)])
+        self.assertEqual(self.run_cost(), [
+            '| Agent | Model | Requests | Input | Cache write | Cache read | Output | Share |',
+            '|---|---|---|---|---|---|---|---|',
+            '| orchestrator (main session) | claude-opus-5-5 | 7 | 2800 | 0 | 0 | 0 | 56% |',
+            '| a1 | claude-sonnet-5-5 | 1 | 2200 | 0 | 0 | 0 | 44% |',
+            '| Total | | 8 | 5000 | 0 | 0 | 0 | 100% |',
+        ] + PHASE_HEADER + [
+            '| before the run | 1 | 100 | 0 | 0 | 0 | 2% |',
+            '| 1 Environment | 1 | 200 | 0 | 0 | 0 | 4% |',
+            '| 2 Enrich | 1 | 300 | 0 | 0 | 0 | 6% |',
+            '| 3 Execute | 1 | 400 | 0 | 0 | 0 | 8% |',
+            '| 4 Code QA | 1 | 500 | 0 | 0 | 0 | 10% |',
+            '| 5 Final QA | 1 | 600 | 0 | 0 | 0 | 12% |',
+            '| 6 Close | 1 | 700 | 0 | 0 | 0 | 14% |',
+        ])
+
+    def test_start_through_the_skill_call(self):
+        self.put('s-1.jsonl', [
+            req('s', 10, tool('Skill', skill='wh:plan')),
+            req('e', 10, tool('Task', subagent_type='wh:impl-structure', prompt='x')),
+            req('c', 10, bash('/p/scripts/plan_state.sh check /r demo')),
+        ])
+        self.assertEqual(self.phase_rows(self.run_cost()), [('1 Environment', 1), ('2 Enrich', 2)])
+
+    def test_markers_before_the_start_are_ignored(self):
+        self.put('s-1.jsonl', [
+            req('a', 10, agent('wh:impl-dev')),
+            req('b', 10, bash('bash merge_lane.sh /w demo a origin')),
+            req('c', 10, tool('Read', file_path='/p/skills/implementation/CLOSE.md')),
+            req('d', 10, agent('wh:impl-qa', 'Mode: final')),
+        ])
+        lines = self.run_cost()
+        self.assertEqual(len(lines), 4, lines)
+        self.assertEqual(lines[2], '| orchestrator (main session) | claude-opus-5-5 | 4 | 40 | 0 | 0 | 0 | 100% |')
+
+    def test_execute_and_code_qa_alternate(self):
+        self.put('s-1.jsonl', [
+            START,
+            req('a', 10, agent('wh:impl-dev')),
+            req('b', 10, agent('wh:impl-qa', 'Mode: code')),
+            req('c', 10, agent('wh:impl-dev')),
+            req('d', 10, bash('cd /r && bash /p/scripts/merge_lane.sh /w demo a origin')),
+        ])
+        self.assertEqual(self.phase_rows(self.run_cost()), [('3 Execute', 3), ('4 Code QA', 1)])
+
+    def test_impl_dev_after_final_qa_stays_in_final_qa(self):
+        self.put('s-1.jsonl', [
+            START,
+            req('a', 10, agent('wh:impl-qa', 'Mode: final')),
+            req('b', 10, agent('wh:impl-dev')),
+            req('c', 10, agent('wh:impl-qa', 'Mode: code')),
+            req('d', 10, tool('Skill', skill='wh:retro')),
+        ])
+        self.assertEqual(self.phase_rows(self.run_cost()), [('5 Final QA', 3), ('6 Close', 1)])
+
+    def test_edit_or_commit_in_a_lane_worktree_leaves_enrich(self):
+        self.put('s-1.jsonl', [
+            START,
+            req('a', 10, agent('wh:impl-enrich')),
+            req('b', 10, tool('Edit', file_path='/r/.claude/worktrees/impl-demo/.claude/profile/x.md')),
+            req('c', 10, tool('Write', file_path='/r/.claude/worktrees/impl-demo/src/a.py')),
+            req('d', 10, tool('Read', file_path='/p/skills/implementation/CLOSE.md')),
+        ])
+        self.assertEqual(self.phase_rows(self.run_cost()), [('2 Enrich', 2), ('3 Execute', 1), ('6 Close', 1)])
+        self.put('s-1.jsonl', [
+            START,
+            req('a', 10, agent('wh:impl-enrich')),
+            req('b', 10, bash('git -C /r/.claude/worktrees/impl-demo commit -m x')),
+        ])
+        self.assertEqual(self.phase_rows(self.run_cost()), [('2 Enrich', 1), ('3 Execute', 1)])
+        self.put('s-1.jsonl', [
+            START,
+            req('a', 10, agent('wh:impl-enrich')),
+            req('b', 10, tool('NotebookEdit', notebook_path='/r/.claude/worktrees/impl-demo/n.ipynb', new_source='x')),
+        ])
+        self.assertEqual(self.phase_rows(self.run_cost()), [('2 Enrich', 1), ('3 Execute', 1)])
+
+    def test_script_name_that_does_not_end_a_command_word_is_no_marker(self):
+        self.put('s-1.jsonl', [
+            START,
+            req('a', 10, bash('cat /p/scripts/merge_lane.sh.orig')),
+            req('b', 10, bash('grep -n base my_wave_prep.sh')),
+            req('c', 10, bash('grep -rn x /p/scripts/wave_prep.sh:12')),
+            req('d', 10, bash('/p/scripts/plan_state.sh mark /r demo p.md; echo check')),
+            req('e', 10, bash('echo agent_cost.pyc report_skeleton.py-old')),
+            req('f', 10, bash('cat notes about merge_lane.sh-ish')),
+        ])
+        self.assertEqual(self.phase_rows(self.run_cost()), [('1 Environment', 6)])
+
+    def test_malformed_blocks_are_ignored(self):
+        self.put('s-1.jsonl', [
+            json.dumps({'type': 'user', 'message': {'content': ['not a dict', {'type': 'text', 'text': 5}]}}),
+            json.dumps([1, 'usage']),
+            json.dumps({'type': 'user', 'message': {'content': [
+                {'type': 'text', 'text': '<command-name>/wh:implementation</command-name>'}]}}),
+            json.dumps({'type': 'assistant', 'message': {'id': 'a', 'model': 'claude-opus-5-5', 'content': 'a string',
+                                                         'usage': {'input_tokens': 10}}}),
+            req('b', 10, 'not a dict', 7, None),
+            req('c', 10, {'type': 'tool_use', 'name': 'Agent'}),
+            req('d', 10, {'type': 'tool_use', 'name': 'Agent', 'input': ['wh:impl-dev']}),
+            req('e', 10, tool('Bash', command=['merge_lane.sh']), tool('Agent', subagent_type=3, prompt=None)),
+            req('f', 10, tool('Agent', subagent_type='wh:impl-qa', prompt={'Mode': 'final'})),
+            req('g', 10, tool('Read', file_path=None), tool('Skill', skill=['wh:retro']), tool('Edit')),
+        ])
+        self.assertEqual(self.phase_rows(self.run_cost()), [('1 Environment', 7)])
 
 
 if __name__ == '__main__':
