@@ -1,0 +1,163 @@
+"""Tests for plan_lint.sh against a temporary repository with lane files in .impl/demo/.
+
+    python3 -m unittest tests.test_plan_lint
+"""
+import os
+import subprocess
+import unittest
+
+import tests.test_scripts as ts
+from tests.test_scripts import git, run
+
+PLAN_LINT = os.path.join(ts.SCRIPTS, 'plan_lint.sh')
+
+LANE = """# %s · demo · wave W%d · port — · 1 items · 1 files
+Context: x.
+Owns: %s. May touch the minimum of: %s. Union: %s.
+Pair: —.
+## demo-1 · item · internal
+Item text that cites `src/a.c` without counting.
+"""
+
+
+class PlanLintTest(unittest.TestCase):
+    setUp_repo = ts.ScriptsTest.setUp
+    tearDown = ts.ScriptsTest.tearDown
+    write = ts.ScriptsTest.write
+    commit_all = ts.ScriptsTest.commit_all
+
+    def setUp(self):
+        self.setUp_repo()
+        with open(os.path.join(self.repo, '.git', 'info', 'exclude'), 'a', encoding='utf-8') as fh:
+            fh.write('.impl/\n')
+        os.makedirs(os.path.join(self.repo, '.impl', 'demo'))
+
+    def lane(self, name, owns, wave=1, may='—', union='—'):
+        self.write('.impl/demo/%s.md' % name, LANE % (name, wave, owns, may, union))
+
+    def track(self, *rels):
+        for rel in rels:
+            self.write(rel)
+        self.commit_all()
+
+    def lint(self):
+        return run(PLAN_LINT, self.repo, self.repo, 'demo')
+
+    def test_glob_against_tracked_file(self):
+        self.track('src/a.c', 'other/b.c')
+        self.lane('a', '`src/*`')
+        self.lane('b', '`src/a.c`')
+        code, out = self.lint()
+        self.assertEqual(code, 1, out)
+        self.assertEqual(out.splitlines(), ['OVERLAP: W1 · a · b · src/a.c', 'PLAN LINT FAILED: 1 overlap(s)'])
+
+    def test_folder_against_file_unless_union_of_both(self):
+        self.track('docs/MANUAL.md', 'docs/other.md')
+        self.lane('a', '`docs/`')
+        self.lane('b', '`docs/MANUAL.md`')
+        code, out = self.lint()
+        self.assertEqual(code, 1, out)
+        self.assertEqual(out.splitlines(), ['OVERLAP: W1 · a · b · docs/MANUAL.md', 'PLAN LINT FAILED: 1 overlap(s)'])
+        self.lane('a', '`docs/`', union='`docs/MANUAL.md`')
+        self.lane('b', '`docs/MANUAL.md`', union='`docs/MANUAL.md`')
+        code, out = self.lint()
+        self.assertEqual(code, 0, out)
+        self.assertEqual(out.splitlines(), ['PLAN LINT OK: 2 lane(s) in 1 wave(s)'])
+
+    def test_union_of_one_lane_only_is_still_an_overlap(self):
+        self.track('docs/MANUAL.md')
+        self.lane('a', '`docs/`', union='`docs/MANUAL.md`')
+        self.lane('b', '`docs/MANUAL.md`')
+        code, out = self.lint()
+        self.assertEqual(code, 1, out)
+
+    def test_globs_with_nothing_tracked_list_the_token(self):
+        self.track('src/a.c')
+        self.lane('a', '`new/*`')
+        self.lane('b', '`new/*.c`')
+        code, out = self.lint()
+        self.assertEqual(code, 1, out)
+        self.assertEqual(out.splitlines(), ['OVERLAP: W1 · a · b · new/*.c', 'PLAN LINT FAILED: 1 overlap(s)'])
+
+    def test_same_file_in_two_waves_is_no_overlap(self):
+        self.track('src/a.c')
+        self.lane('a', '`src/a.c`', wave=1)
+        self.lane('b', '`src/a.c`', wave=2)
+        code, out = self.lint()
+        self.assertEqual(code, 0, out)
+        self.assertEqual(out.splitlines(), ['PLAN LINT OK: 2 lane(s) in 2 wave(s)'])
+
+    def test_same_literal_path_twice_in_one_wave(self):
+        self.track('src/a.c')
+        self.lane('b', '`lib/new.c` `src/x.c`')
+        self.lane('a', '`lib/new.c`')
+        self.lane('c', '`other/*`', wave=2)
+        code, out = self.lint()
+        self.assertEqual(code, 1, out)
+        self.assertEqual(out.splitlines()[0], 'OVERLAP: W1 · a · b · lib/new.c')
+        self.assertEqual(out.splitlines()[-1], 'PLAN LINT FAILED: 1 overlap(s)')
+        self.assertEqual(len(out.splitlines()), 2, out)
+
+    def test_shared_may_touch_is_not_compared(self):
+        self.track('src/a.c', 'shared/x.c')
+        self.lane('a', '`src/*`', may='`shared/x.c`')
+        self.lane('b', '`lib/*`', may='`shared/x.c`')
+        code, out = self.lint()
+        self.assertEqual(code, 0, out)
+        self.assertEqual(out.splitlines(), ['PLAN LINT OK: 2 lane(s) in 1 wave(s)'])
+
+    def test_no_lane_file(self):
+        self.write('.impl/demo/PLAN.md', '# Plan title · 2026-01-01\n\nLane a · wave W1 · owns `src/*`.\n')
+        self.write('.impl/demo/BOARD.md', '2026-01-01T00:00:00Z | orchestrator | WAVE | W1 base x\n')
+        self.write('.impl/demo/wave-W2.md', '# WAVE W2 · demo · base x · tip y\n')
+        code, out = self.lint()
+        self.assertEqual(code, 0, out)
+        self.assertEqual(out, 'PLAN LINT OK: 0 lane(s) in 0 wave(s)\n')
+
+    def test_lane_without_owns_path(self):
+        self.lane('a', 'nothing in backticks')
+        code, out = self.lint()
+        self.assertEqual(code, 2, out)
+        self.assertTrue(out.startswith('PLAN_LINT FAILED: '), out)
+        self.assertIn("'Owns:'", out)
+
+    def test_missing_folder(self):
+        code, out = run(PLAN_LINT, self.repo, self.repo, 'other')
+        self.assertEqual(code, 2, out)
+        self.assertTrue(out.startswith('PLAN_LINT FAILED: '), out)
+
+    def test_bad_call(self):
+        code, out = run(PLAN_LINT, self.repo, self.repo)
+        self.assertEqual(code, 2, out)
+        self.assertTrue(out.startswith('PLAN_LINT FAILED: '), out)
+
+    def test_not_a_git_repository(self):
+        plain = os.path.join(self.tmp, 'plain')
+        os.makedirs(os.path.join(plain, '.impl', 'demo'))
+        code, out = run(PLAN_LINT, self.tmp, plain, 'demo')
+        self.assertEqual(code, 2, out)
+        self.assertTrue(out.startswith('PLAN_LINT FAILED: '), out)
+
+    def test_cap_of_ten_lines_per_pair(self):
+        self.track(*['src/f%02d.c' % i for i in range(11)])
+        self.lane('a', '`src/*`')
+        self.lane('b', '`src/*.c`')
+        code, out = self.lint()
+        self.assertEqual(code, 1, out)
+        lines = out.splitlines()
+        self.assertEqual(lines[:10], ['OVERLAP: W1 · a · b · src/f%02d.c' % i for i in range(10)])
+        self.assertEqual(lines[10:], ['OVERLAP: W1 · a · b · … 1 more', 'PLAN LINT FAILED: 11 overlap(s)'])
+
+    @unittest.skipUnless(os.path.exists('/dev/full'), 'needs /dev/full')
+    def test_exit_does_not_depend_on_stdout(self):
+        self.track('src/a.c')
+        self.lane('a', '`src/*`')
+        self.lane('b', '`src/a.c`')
+        with open('/dev/full', 'w', encoding='utf-8') as full:
+            p = subprocess.run(['bash', PLAN_LINT, self.repo, 'demo'], cwd=self.repo, env=ts.GIT_ENV,
+                               stdout=full, stderr=subprocess.DEVNULL)
+        self.assertEqual(p.returncode, 1)
+
+
+if __name__ == '__main__':
+    unittest.main()

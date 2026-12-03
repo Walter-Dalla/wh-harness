@@ -1,5 +1,5 @@
 """Tests for lane_prompt.sh against a temporary repository with a bare remote, plus the drift guard against the
-prompt templates of LANES.md and SKILL.md.
+lane prompt block of LANES.md and against the labels impl-qa reads in the two QA prompts.
 
     python3 -m unittest tests.test_lane_prompt
 """
@@ -206,11 +206,12 @@ class LanePromptTest(unittest.TestCase):
 
     def test_drift_guard_against_the_templates(self):
         git(self.repo, 'push', '-q', 'origin', 'impl/demo')
-        for name, marker, args in (('LANES.md', '\nLane: <lane>', ('f1',)),
-                                   ('SKILL.md', '\nMode: code.', ('f1', '--qa')),
-                                   ('SKILL.md', '\nMode: final.', ('final', '--qa'))):
-            with self.subTest(template=name, mode=args):
-                self.assertEqual(labels('\n'.join(self.prompt(*args))), labels(block_with(name, marker)))
+        self.assertEqual(labels('\n'.join(self.prompt('f1'))), labels(block_with('LANES.md', '\nLane: <lane>')))
+        code_qa = ['PLUGIN_ROOT', 'Mode', 'Branch', 'Output', 'Commands', 'Retest']
+        for args, expected in ((('f1', '--qa'), code_qa),
+                               (('final', '--qa'), code_qa + ['Verify', 'Gates'])):
+            with self.subTest(mode=args):
+                self.assertEqual(labels('\n'.join(self.prompt(*args))), expected)
 
 
 if __name__ == '__main__':

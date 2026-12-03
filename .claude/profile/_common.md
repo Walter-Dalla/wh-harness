@@ -26,3 +26,4 @@ Agent and integration worktrees have no `.codegraph/` (gitignored): query the cl
 
 ## Limits
 No agent touches `~/.claude/` (user config, hooks), files outside the repo and the scratchpad, or the `examples/demo` fixtures beyond what a test needs [owner].
+Session transcripts (`~/.claude/projects/**/*.jsonl`) are private, other projects' included: no agent reads them, except `agent_cost.py` on the current session's own; a script that parses transcripts is designed and tested from fabricated lines [retro: orchestrator]

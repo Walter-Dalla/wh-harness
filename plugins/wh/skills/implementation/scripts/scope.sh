@@ -12,27 +12,14 @@ if [ "${1:-}" = --classify ]; then classify=1; shift; fi
 lane=${1:?lane file}; base=${2:?base}; ref=${3:-HEAD}
 [ -r "$lane" ] || { echo "SCOPE FAILED: lane file unreadable: $lane"; exit 2; }
 
-# Only the lane header (before the first "## "); the three labels may share one line.
-head=$(sed -n '1,/^## /p' "$lane")
-# A path ending in `/` means the whole folder.
-globs() { grep -E "$1" <<< "$head" | sed -E "$2" | grep -o '`[^`]*`' | tr -d '`' | sed 's|/$|/*|'; }
+# lane_head, globs and matches: the lane-header functions shared with plan_lint.sh.
+# shellcheck source=lane_scope_lib.sh
+. "$(dirname "${BASH_SOURCE[0]}")/lane_scope_lib.sh"
+lane_head "$lane"
 mapfile -t own < <(globs '^Owns:' 's/(May touch|Union:).*//')
 mapfile -t may < <(globs 'May touch' 's/.*May touch[^`]*//; s/Union:.*//')
 mapfile -t union < <(globs 'Union:' 's/.*Union://')
 [ ${#own[@]} -gt 0 ] || { echo "SCOPE FAILED: no path in backticks on the 'Owns:' line of $lane"; exit 2; }
-
-# shellcheck disable=SC2053  # the right-hand side is a glob on purpose
-# `X/**/*.cs` also matches `X/a.cs` (the `**/` accepts zero folders); Godot's `<file>.uid` follows the file's owner.
-matches() {
-  local f=$1; shift; local g
-  for g in "$@"; do
-    [[ $f == "$g" ]] && return 0  # literal: path with a glob character (`app/[id]/page.tsx`)
-    [[ $f == $g ]] && return 0
-    [[ $f == ${g//\*\*\//} ]] && return 0
-    [[ $f == *.uid && ${f%.uid} == $g ]] && return 0
-  done
-  return 1
-}
 
 # quotepath=off: a name with accents comes out as is, not escaped in quotes.
 changed() { git -c core.quotepath=off diff --name-only "$base...$ref"; }

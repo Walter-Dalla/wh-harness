@@ -54,4 +54,6 @@ Any Bash argument naming a path with `git` in it (e.g. `.gitignore`) is refused:
 `board.sh` text with `<`, `>`, `->`, backticks or `|` is refused: describe formats in words [retro: wiring, check]
 The suite runs from the worktree root (`profile_run.sh suite <worktree>`, or `cd <worktree>` then the suite); `discover -s <absolute path>` fails "Start directory is not importable" [retro: runners, wiring, inventory, qa-final]
 No shell variables in paths (`W=…; sed $W/…`) and no `;`/`for` chains: one simple command per call [retro: wiring, qa-final]
-`git reset --hard <hash>` is refused by the auto-mode classifier: check `git log --oneline -1` first and reset only when HEAD differs [retro: qa-final]
+`git reset --hard <hash>` is refused by the auto-mode classifier, even when HEAD differs: check `git log --oneline -1` first and, when it differs, `git switch --detach <hash>` in the clean worktree; `cleanup_worktrees.sh` keeps a detached worktree, so the orchestrator removes that one with `git worktree remove` [retro: qa-final, orchestrator]
+`git init` of a fixture repository outside the worktree and a heredoc that writes a script are refused: a fixture or timing script is saved with `Write` and run with `bash` [retro: qa-final]
+`git -C <clone root>` from an agent worktree is refused, even for a read: a fact about the clone comes in the prompt or from the orchestrator [retro: qa-final]
