@@ -219,6 +219,36 @@ class AgentCostTest(unittest.TestCase):
         ])
         self.assertEqual(self.phase_rows(self.run_cost()), [('1 Environment', 6)])
 
+    def test_script_named_as_an_argument_is_no_marker(self):
+        self.put('s-1.jsonl', [
+            START,
+            req('a', 10, agent('wh:impl-dev')),
+            req('b', 10, bash('git diff a b -- plugins/wh/skills/implementation/scripts/agent_cost.py')),
+            req('c', 10, bash('grep -n x plugins/wh/skills/implementation/scripts/wave_prep.sh | cut -c1-9')),
+            req('d', 10, bash('bash -n scripts/merge_lane.sh')),
+            req('e', 10, bash('sed -n 1,20p scripts/cleanup_worktrees.sh')),
+            req('f', 10, bash('grep "a|merge_lane.sh" f')),
+            req('g', 10, agent('wh:impl-qa', 'Mode: code')),
+            req('h', 10, bash('grep -n x plugins/wh/skills/implementation/scripts/wave_prep.sh | cut -c1-9')),
+        ])
+        self.assertEqual(self.phase_rows(self.run_cost()), [('3 Execute', 6), ('4 Code QA', 2)])
+
+    def test_each_call_form_is_a_marker(self):
+        forms = [   # each runs right after a wh:impl-enrich request (phase 2)
+            ('/p/scripts/merge_lane.sh /w demo a origin', '3 Execute'),
+            ('cd x && bash /p/scripts/wave_prep.sh demo W2 base a', '3 Execute'),
+            ('"/r/plugins/wh/skills/implementation/scripts/merge_lane.sh" "/r/w" demo a origin main', '3 Execute'),
+            ('python3 -I "${CLAUDE_PLUGIN_ROOT}"/skills/implementation/scripts/report_skeleton.py s', '6 Close'),
+            ('out=$(bash /p/scripts/merge_lane.sh /w demo a origin)', '3 Execute'),
+            ('echo first\n/p/scripts/cleanup_worktrees.sh /r demo', '6 Close'),
+        ]
+        for command, phase in forms:
+            with self.subTest(command=command):
+                self.put('s-1.jsonl', [START, req('e', 10, agent('wh:impl-enrich')), req('a', 10, bash(command))])
+                self.assertEqual(self.phase_rows(self.run_cost()), [('2 Enrich', 1), (phase, 1)])
+        self.put('s-1.jsonl', [START, req('a', 10, bash('bash scripts/plan_state.sh check r s'))])
+        self.assertEqual(self.phase_rows(self.run_cost()), [('2 Enrich', 1)])
+
     def test_malformed_blocks_are_ignored(self):
         self.put('s-1.jsonl', [
             json.dumps({'type': 'user', 'message': {'content': ['not a dict', {'type': 'text', 'text': 5}]}}),
