@@ -80,18 +80,9 @@ A neighboring problem outside the request goes to the report's findings; the cod
 A review without running anything, by an `impl-qa` with fresh eyes: plan decisions, the repo's implementation standards, names (the profile's glossary, if any) and risks. No `/code-review`: it spends too much for what it finds.
 
 - Large: one per lane, as soon as it delivers, before the merge ([`LANES.md`](LANES.md) §3).
-- Small: no separate code QA; the final QA (phase 5, `Gates: yes`) applies the four gates to the whole diff and you fix the findings (step below). Exception: a **contract** item whose consumer is outside the plan (another repository, an already published client, a persisted format an old version reads) = one code QA on `impl/<slug>` (base `<main>`; `<lane>` = `code` in the template below) right after the item, as in the large case; a contract with producer and consumer in the same plan waits for the final QA.
+- Small: no separate code QA; the final QA (phase 5, `Gates: yes`) applies the four gates to the whole diff and you fix the findings (step below). Exception: a **contract** item whose consumer is outside the plan (another repository, an already published client, a persisted format an old version reads) = one code QA on `impl/<slug>` (base `<main>`; `<lane>` = `code`) right after the item, as in the large case; a contract with producer and consumer in the same plan waits for the final QA.
 
-Before dispatching, at the clone root, `${CLAUDE_PLUGIN_ROOT}/skills/implementation/scripts/lane_prompt.sh <slug> <lane> --qa [--retest '<ids>'] [--retro no]` (`--retro no` on a small task: the `code` QA of this section's exception writes no retro either) writes the diff to `<root>/.impl/<slug>/qa/<lane>.diff` and prints the prompt below (`<lane>` = `code` for the small-task exception of this section), pasted whole into `Agent(...)`.
-
-```text
-PLUGIN_ROOT=${CLAUDE_PLUGIN_ROOT}
-Mode: code. Task: <slug>. Repo: <root>. Profile: <intwt>/.claude/profile/implementation.md and _common.md. Plan: <root>/.impl/<slug>/PLAN.md. Lane: <<root>/.impl/<slug>/<lane>.md | "all">.
-Branch: <impl/<slug>-<lane> | impl/<slug>> @ <hash>. Diff base: <base hash>. Remote: <remote>. Diff: <root>/.impl/<slug>/qa/<lane>.diff.
-Output: <root>/.impl/<slug>/qa/<lane>.md. Retro: <<root>/.impl/<slug>/retros/qa-<lane>.md | —>.
-Commands: git = <absolute path from phase 1> -C <root> …, one command per call.
-Retest: <"no" | ids of the fixed findings>.
-```
+Before dispatching, at the clone root, `${CLAUDE_PLUGIN_ROOT}/skills/implementation/scripts/lane_prompt.sh <slug> <lane> --qa [--retest '<ids>'] [--retro no]` (`--retro no` on a small task: the `code` QA of this section's exception writes no retro either) writes the diff to `<root>/.impl/<slug>/qa/<lane>.diff` and prints the prompt (`<lane>` = `code` for the small-task exception of this section), pasted whole into `Agent(...)`.
 
 `Agent(subagent_type: "wh:impl-qa", model: <profile § Models; no rule, "sonnet">, prompt: …)`, **without `isolation`** (static review: it reads the diff in the clone, with no reset nor new index) and without `name`.
 
@@ -101,18 +92,7 @@ Findings (type and severity in the QA file): **bug, standard, name or missing te
 
 ## 5. Final QA (the expensive run, once, at the tip of `impl/<slug>`)
 
-`<main>` moved on the remote during the task (`MAIN MOVED` from `merge_lane.sh`, or `git -C <intwt> fetch <remote>` followed by `git -C <intwt> rev-list --count HEAD..<remote>/<main>` above zero): merge it first, `git -C <intwt> merge --no-ff <remote>/<main> -m "impl: <main> into impl/<slug>"`, resolve, then `${CLAUDE_PLUGIN_ROOT}/skills/implementation/scripts/profile_run.sh build <intwt>` and `profile_run.sh suite <intwt>` (verdict = the exit; `PROFILE_RUN FAILED` = profile § Build and § Tests by hand, [`LANES.md`](LANES.md) §3, step 8); the QA runs on what the PR will actually merge. Then push `impl/<slug>` and one `impl-qa` in mode `final`, its prompt the stdout of `lane_prompt.sh <slug> final --qa --areas '<touched areas>' [--retest '<ids>'] [--verify '<ids>'] [--gates yes] [--retro no]`:
-
-```text
-PLUGIN_ROOT=${CLAUDE_PLUGIN_ROOT}
-Mode: final. Task: <slug>. Repo: <root>. Profile: <intwt>/.claude/profile/implementation.md and _common.md. Plan: <root>/.impl/<slug>/PLAN.md.
-Branch: impl/<slug> @ <hash>. Diff base: <main>. Remote: <remote>. Touched areas: <visible features/modules, or "none">.
-Output: <root>/.impl/<slug>/qa/final.md. Retro: <<root>/.impl/<slug>/retros/qa-final.md | —>.
-Commands: profile § Worktree commands before the 1st command; git = <absolute path from phase 1> -C <worktree> …, one command per call.
-Retest: <"no" | ids of the fixed findings>.
-Verify: <"—" | critical or high ids of phase 4 fixed without retest>.
-Gates: <yes (small task: the four gates of mode code over the whole diff) | no>.
-```
+`<main>` moved on the remote during the task (`MAIN MOVED` from `merge_lane.sh`, or `git -C <intwt> fetch <remote>` followed by `git -C <intwt> rev-list --count HEAD..<remote>/<main>` above zero): merge it first, `git -C <intwt> merge --no-ff <remote>/<main> -m "impl: <main> into impl/<slug>"`, resolve, then `${CLAUDE_PLUGIN_ROOT}/skills/implementation/scripts/profile_run.sh build <intwt>` and `profile_run.sh suite <intwt>` (verdict = the exit; `PROFILE_RUN FAILED` = profile § Build and § Tests by hand, [`LANES.md`](LANES.md) §3, step 8); the QA runs on what the PR will actually merge. Then push `impl/<slug>` and one `impl-qa` in mode `final`, its prompt the stdout of `lane_prompt.sh <slug> final --qa --areas '<touched areas>' [--retest '<ids>'] [--verify '<ids>'] [--gates yes] [--retro no]` (`--gates yes` on a small task: the four gates of mode `code` over the whole diff; `--verify` = the critical or high ids of phase 4 fixed without retest).
 
 `Agent(subagent_type: "wh:impl-qa", isolation: "worktree", model: <profile § Models; no rule, "opus"; small task with no contract item, "sonnet">, prompt: …)`, without `name`. Small task: add `--retro no` to `lane_prompt.sh` (the prompt carries `Retro: —`; only your retro is written, phase 6.1).
 
