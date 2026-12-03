@@ -28,7 +28,7 @@ A capture session (`/wh:pending`) ends here. You are the **orchestrator** of the
 
 When phase 2 is done:
 
-1. **Mark:** `plan_state.sh mark <root> <slug> <every path of Pending:>`. Last line `PLAN MARKED`; `PLAN_STATE FAILED` = say the reason and fix it (a missing `PLAN.md` goes back to the enricher). Each `SUPERSEDED=<old slug>` line is an earlier plan that shared a pending file and no longer counts: `cleanup_worktrees.sh <root> <old slug> --main <main> --integration`, then delete `<root>/.impl/<old slug>/`.
+1. **Mark**, only after the `plan_lint.sh` of phase 2, step 3 exited 0: `plan_state.sh mark <root> <slug> <every path of Pending:>`. Last line `PLAN MARKED`; `PLAN_STATE FAILED` = say the reason and fix it (a missing `PLAN.md` goes back to the enricher). Each `SUPERSEDED=<old slug>` line is an earlier plan that shared a pending file and no longer counts: `cleanup_worktrees.sh <root> <old slug> --main <main> --integration`, then delete `<root>/.impl/<old slug>/`.
 2. **Cost:** write `<IMPL>/cost-plan.md`: first line `Session: ${CLAUDE_SESSION_ID}`, then the stdout of `python3 -I ${CLAUDE_PLUGIN_ROOT}/skills/implementation/scripts/agent_cost.py --session ${CLAUDE_SESSION_ID} --cwd <root>` (`AGENT_COST FAILED` = the line "not measured" and the reason). The report of the implementation run carries it.
 3. **Answer to the owner** (≤ 12 lines): the size (small or large); the items (`<id> · <item> · <type>`); lanes per wave with the estimate, when large; the decisions, the ones taken without the owner first; the paths of `PLAN.md` and `ANALYSIS.md`; open pending files this plan left out; and the next command, `/wh:implementation` with no argument, which finds this plan and starts at phase 3.
 
