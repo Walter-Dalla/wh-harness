@@ -33,7 +33,7 @@ Decisions contested by the code QA (decision, objection, outcome); findings of t
 Findings out of scope (bugs, neighboring debts), each with evidence.
 
 ## Cost
-The table `agent_cost.py` prints (tokens per agent and model, with each one's share of the weighted tokens; not dollars), and one line naming the heaviest agent. "Not measured" and the reason when the script failed.
+The stdout of `agent_cost.py`: the table of tokens per agent and model (each one's share of the weighted tokens; not dollars) and, when it printed one, the table of the orchestrator's requests by phase; then one line naming the heaviest agent and the heaviest phase. "Not measured" and the reason when the script failed.
 
 ## Consolidated retro
 | # | Severity | Category | Evidence (lanes) | Proposal | Who applies |
