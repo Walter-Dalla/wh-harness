@@ -20,7 +20,8 @@ the phase in force after its last line. A start is a user entry with the `/wh:im
 or a `Skill` call of either; the next phases start at their markers among the tool calls (`phase_of`): the
 `wh:impl-structure`/`wh:impl-enrich`, `wh:impl-dev` and `wh:impl-qa` (`Mode: code`, `Mode: final`) agents, the
 scripts each phase calls (`plan_state.sh check`, `merge_lane.sh`, `wave_prep.sh`, `report_skeleton.py`,
-`cleanup_worktrees.sh`, `agent_cost.py`, as the end of a command word), the first edit or commit in an `impl-`
+`cleanup_worktrees.sh`, `agent_cost.py`, when run: the first word of a command, alone or after `python3`, `bash` or
+`sh`; not when only named as an argument), the first edit or commit in an `impl-`
 worktree, the read of `CLOSE.md`, the `wh:retro`/`wh:cleanup` skills. Nothing counts before the first start.
 On a large task 3 and 4 alternate by the last marker seen: those two rows are an estimate, their sum is not.
 Limits: a session resumed into a new transcript file has no start (no second table); a run inside a repository whose
@@ -46,9 +47,16 @@ class Failed(Exception):
     pass
 
 
+RUNNER = r'(?:(?:python3?(?:\s+-[A-Za-z]+)*|bash|sh)\s+)?'   # `bash -n x.sh` is a syntax check, not a call
+
+
 def calls(command, script):
-    """The script ends a command word of the Bash command (not merely appears in its text); the match or None."""
-    return re.search(r'(^|[\s;&|(])(\S*/)?%s(\s|$)' % re.escape(script), command)
+    """The Bash command runs the script: its path is the first word of a simple command (at the start or after `;`,
+    `&`, `|`, `(` or a newline), alone or after `python3` with flags, `bash` or `sh`, maybe in one pair of quotes.
+    A script only named as an argument (`git diff`, `grep`, `bash -n`) is not a call. The match (its end is right
+    after the path) or None."""
+    return re.search(r'''(?:^|[;&|(\n])\s*''' + RUNNER + r'''(["']?)(?:[^\s;&|()]*/)?%s\1(?=$|[\s;&|)])'''
+                     % re.escape(script), command)
 
 
 def phase_of(block, phase):
