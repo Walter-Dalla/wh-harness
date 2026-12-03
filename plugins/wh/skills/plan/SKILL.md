@@ -14,7 +14,7 @@ Arguments: $ARGUMENTS
 
 A capture session (`/wh:pending`) ends here. You are the **orchestrator** of the planning half of a `/wh:implementation` task: you take the pending files to a checked plan and stop. No code edit, no lane, no QA, no PR, nothing pushed.
 
-`Read` `${CLAUDE_PLUGIN_ROOT}/skills/implementation/SKILL.md` once and run its **phase 1** and **phase 2** as written, each to its "Done when". In that file the variable `CLAUDE_PLUGIN_ROOT` appears unresolved (the plugin root is `${CLAUDE_PLUGIN_ROOT}`), the profile injection at its top did not run (the profile is the one above), and "the arguments of `/wh:implementation`" are the `Arguments` of this call. Session id: `${CLAUDE_SESSION_ID}`. Scripts: `${CLAUDE_PLUGIN_ROOT}/skills/implementation/scripts/` (below, by name).
+`Read` `${CLAUDE_PLUGIN_ROOT}/skills/implementation/SKILL.md` once and run its **phase 1** and **phase 2** as written, each to its "Done when"; phase 1 sends you to `INTAKE.md` in the same folder (`${CLAUDE_PLUGIN_ROOT}/skills/implementation/INTAKE.md`), read the same way. In that file the variable `CLAUDE_PLUGIN_ROOT` appears unresolved (the plugin root is `${CLAUDE_PLUGIN_ROOT}`), the profile injection at its top did not run (the profile is the one above), and "the arguments of `/wh:implementation`" are the `Arguments` of this call. Session id: `${CLAUDE_SESSION_ID}`. Scripts: `${CLAUDE_PLUGIN_ROOT}/skills/implementation/scripts/` (below, by name).
 
 ## Differences from `/wh:implementation`
 
