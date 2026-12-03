@@ -8,7 +8,8 @@ Lanes (large task, 11 items, 2 waves; 20 files, +685 −99 before this commit):
 - orchestrator: 41f7559 (version 0.14.0) and this commit (the report and the profile lines of the retros)
 
 ## Errors
-- Tests, checks and lint at the tip: suite of 191 tests OK, `shellcheck -S warning` exit 0, `claude plugin validate --strict` passed, no personal path in `plugins`, `examples` and `tests`. Nothing is left failing.
+- Tests, checks and lint at the tip: suite of 191 tests OK, `shellcheck -S warning` exit 0, `claude plugin validate --strict` passed, no personal path in `plugins`, `examples` and `tests`. Nothing is left failing on the owner's machine.
+- CI of the pull request (`ci.yml`): `test (3.11)` fails in the unit tests and `test (3.13)` is cancelled by it. The three failures are in `tests/test_cdp.py` (`CDP FAILED: the WebSocket to the browser failed`, printed after every step of `cdp.mjs` ran) and are the same three that fail on `main` since the merge of PR #13; checked in the log of the run of the PR #14 merge (167 tests, these 3 failures). This branch touches neither `cdp.mjs` nor its test, and the other 188 tests pass on the runner, the 24 new ones included → P-043
 - Merge conflicts: none in five lane merges (room, scripts, wiring, then wiring and scripts again for the fixes of the final QA).
 - Fix made at integration: `NotebookEdit` carries its path in `notebook_path`, not `file_path`. The code QA of `scripts` had no finding; the orchestrator's read of the diff at merge found it (commit 0885ece, with a test).
 - `WARNING` lines of the board, both expected: wiring edited `docs/MANUAL.md` in place where its lane declared the edit, and edited the two files added to its `May touch` for QA-final-01 and QA-final-02.
@@ -45,6 +46,7 @@ Lanes (large task, 11 items, 2 waves; 20 files, +685 −99 before this commit):
 - Deeper review, if the owner wants it: `/code-review ultra <PR number>` (multi-agent in the cloud, billed). The command with the number is in the final answer.
 
 ## Problems found
+- The CI of `main` has been red since the merge of PR #13 (0.12.0): three tests of `tests/test_cdp.py` fail on the GitHub runner and pass locally, so a red pull request no longer points at a regression (§ Errors) → P-043
 - The shares of § Cost are over the whole session: 31% of it (the `before the run` row and 22 `web-fetch` agents) is research the owner asked for earlier in the same session, not this run.
 - The enricher's prototype for the phase markers read real session transcripts under `~/.claude/projects/`, folders of other projects included (read only, tool-call structure). The owner was told during the run; the tests use fabricated lines only, and a profile line now forbids the read (consolidated retro, row 2).
 - The owner's global CodeGraph hook (outside the repo) blocked a `grep` for a version string in `.json` and `.md` files until a `codegraph_explore` call: one extra call. Owner, outside the repo.
