@@ -89,7 +89,7 @@ def phase_of(block, phase):
         if any(calls(command, s) for s in ('report_skeleton.py', 'cleanup_worktrees.sh', 'agent_cost.py')):
             marks.append((6, 2, 6))
     elif name in ('Edit', 'Write', 'NotebookEdit'):
-        path = text('file_path')
+        path = text('file_path') or text('notebook_path')   # NotebookEdit carries notebook_path
         if '/.claude/worktrees/impl-' in path and '/.claude/profile/' not in path:
             marks.append((3, 2, 2))
     elif name == 'Read' and text('file_path').endswith('/skills/implementation/CLOSE.md'):

@@ -200,6 +200,12 @@ class AgentCostTest(unittest.TestCase):
             req('b', 10, bash('git -C /r/.claude/worktrees/impl-demo commit -m x')),
         ])
         self.assertEqual(self.phase_rows(self.run_cost()), [('2 Enrich', 1), ('3 Execute', 1)])
+        self.put('s-1.jsonl', [
+            START,
+            req('a', 10, agent('wh:impl-enrich')),
+            req('b', 10, tool('NotebookEdit', notebook_path='/r/.claude/worktrees/impl-demo/n.ipynb', new_source='x')),
+        ])
+        self.assertEqual(self.phase_rows(self.run_cost()), [('2 Enrich', 1), ('3 Execute', 1)])
 
     def test_script_name_that_does_not_end_a_command_word_is_no_marker(self):
         self.put('s-1.jsonl', [
