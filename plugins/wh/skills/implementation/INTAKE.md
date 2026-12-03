@@ -2,7 +2,7 @@
 
 The orchestrator reads this file once, in phase 1; the variable `CLAUDE_PLUGIN_ROOT` appears unresolved in it: replace it with the plugin root.
 
-**Pull, then intake:** three commands, in order (the third is step 3 of phase 1, in `SKILL.md`).
+**Pull, then intake:** two commands, in order (the third command of phase 1 is step 3, in `SKILL.md`).
 
 (1) `${CLAUDE_PLUGIN_ROOT}/skills/implementation/scripts/impl_env.sh --pull-only --main <_common § Git main> --remote <_common § Git remote>`: it checks the root, the main branch, a clean `git status` and `git ls-remote`, runs `git pull --ff-only` and creates nothing; last line `PULL OK`.
 
