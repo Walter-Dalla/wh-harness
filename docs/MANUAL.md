@@ -168,7 +168,7 @@ When it stays silent (the call passes):
 - no `.claude/profile/` at the cwd or above (Python is not even called);
 - `WH_SECRETS_GUARD=0` in the session environment (the whole guard), `WH_ENV_READ=1` (the `Read` check only);
 - `gitleaks` not on the `PATH`: one stderr line, `secrets guard: gitleaks is not installed, this commit was not scanned` (or `push`), and the call goes on;
-- gitleaks failing, timing out after 25 s or leaving no list report: one stderr line;
+- gitleaks failing, timing out or leaving no list report: one stderr line; every scan of one call (a commit and a push in the same text) shares one budget of 25 s, 5 s under the hook's 30 s timeout, and a scan that no longer fits is not started: one stderr line, the call passes;
 - its own errors (an event that is not a JSON object, a missing field, an exception): one stderr line at most. The guard denies only on a finding.
 
 **Range mode**, one scan for the QA, the PR gate and cleanup: `python3 secrets_guard.py --range <a>..<b> [--repo <dir>]` (`<dir>` defaults to `.`) runs `gitleaks git --log-opts="<a>..<b>"` with the flags of the push scan and prints exactly one of:

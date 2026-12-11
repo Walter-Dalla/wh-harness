@@ -11,6 +11,7 @@ import shutil
 import subprocess
 import sys
 import tempfile
+import time
 import unittest
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
@@ -21,6 +22,8 @@ import json, os, sys
 args = sys.argv[1:]
 with open(os.environ['FAKE_GL_ARGS'], 'a') as fh:
     fh.write(json.dumps(args) + '\\n')
+import time
+time.sleep(float(os.environ.get('FAKE_GL_SLEEP', '0')))
 report = os.environ.get('FAKE_GL_REPORT')
 if report is not None and '--report-path' in args:
     with open(args[args.index('--report-path') + 1], 'w') as fh:
@@ -311,6 +314,18 @@ class GuardBashTest(GuardCase):
                                           env={'PATH': empty, 'CLAUDE_PLUGIN_ROOT': os.path.join(self.tmp, 'none')},
                                           stdout=subprocess.PIPE, stderr=subprocess.PIPE, universal_newlines=True)
                     self.assertEqual((proc.returncode, proc.stdout), (0, ''), proc.stderr)
+
+    def test_scans_share_one_deadline(self):
+        """QA-guard-06: a slow first scan leaves no time for the second; both warn and the call passes."""
+        began = time.monotonic()
+        proc = self.bash('git commit -m a && git push origin main', FAKE_GL_SLEEP='5', WH_SECRETS_GUARD_BUDGET='1')
+        self.assertLess(time.monotonic() - began, 4)
+        self.assertPass(proc)
+        lines = proc.stderr.strip().split('\n')
+        self.assertEqual(len(lines), 2, proc.stderr)
+        self.assertIn('gitleaks timed out', lines[0])
+        self.assertIn('this commit was not scanned', lines[0])
+        self.assertEqual(lines[1], 'secrets guard: no time left in the hook for another scan; this push was not scanned')
 
     def test_two_commands_one_scan_each(self):
         self.assertPass(self.bash('git add . && git commit -m a && git push origin main'))

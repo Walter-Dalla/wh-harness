@@ -29,8 +29,9 @@ Reads the event (`tool_name`, `tool_input`, `cwd`) from stdin. A deny is one JSO
   `WH_ENV_READ=1` turns this check off. It sees the `Read` tool only.
 Silent pass: `WH_SECRETS_GUARD=0`; an event that is not a JSON object, has no object `tool_input` or a non-string
 field; gitleaks not on `PATH` (one stderr line: `secrets guard: gitleaks is not installed, this commit was not
-scanned`); a gitleaks run that fails, times out (25 s) or leaves no list report (one stderr line); any error of the
-guard itself (one stderr line). The guard denies only on a finding. The value of a secret is never printed: only the
+scanned`); a gitleaks run that fails, times out or leaves no list report (one stderr line); a scan that no longer
+fits in the hook's budget (one stderr line: every scan of one call shares 25 s, 5 s under the hooks.json timeout;
+`WH_SECRETS_GUARD_BUDGET=<seconds>` lowers it, for tests); any error of the guard itself (one stderr line). The guard denies only on a finding. The value of a secret is never printed: only the
 rule, the file and the line.
 
 Range mode, for the QA, the PR gate and cleanup:
@@ -50,6 +51,7 @@ import shutil
 import subprocess
 import sys
 import tempfile
+import time
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from shell_words import commands  # noqa: E402
@@ -58,7 +60,9 @@ from shell_words import commands  # noqa: E402
 COMMIT_SCAN = ['git', '--pre-commit', '--staged', '--redact', '--no-banner', '--report-format', 'json']
 LOG_SCAN = ['git', '--redact', '--no-banner', '--report-format', 'json']  # + --log-opts=<range>
 
-HOOK_TIMEOUT = 25
+HOOK_BUDGET = 25  # seconds for every scan of one hook run together, 5 s under the 30 s timeout of hooks.json
+MIN_SCAN = 0.5  # a scan with less time left is not started
+BUDGET_OVERRIDE = 'WH_SECRETS_GUARD_BUDGET'  # tests only: a smaller budget, in seconds
 RANGE_TIMEOUT = 120
 GIT_TIMEOUT = 5
 MAX_DEPTH = 3
@@ -147,7 +151,7 @@ def gitleaks(args, repo, timeout):
             proc = subprocess.run([binary] + args + ['--report-path', report, repo], stdin=subprocess.DEVNULL,
                                   stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, timeout=timeout)
         except subprocess.TimeoutExpired:
-            return 'error', 'gitleaks timed out after %d s' % timeout
+            return 'error', 'gitleaks timed out after %.0f s' % timeout
         if proc.returncode == 0:
             return 'clean', None
         if proc.returncode != 1:
@@ -367,7 +371,8 @@ def push_scan(rest, repo):
     return '%s --not --remotes=%s' % (ref, remote)
 
 
-def scan_bash(command, cwd):
+def scan_bash(command, cwd, deadline):
+    """The deny reason for a Bash command, or None. Every scan shares `deadline` (time.monotonic)."""
     calls, unknown = [], []
     find_calls(command, cwd, 0, calls, unknown)
     scans = []
@@ -402,7 +407,11 @@ def scan_bash(command, cwd):
         if (args, repo) in done:
             continue
         done.add((args, repo))
-        state, data = gitleaks(list(args), repo, HOOK_TIMEOUT)
+        left = deadline - time.monotonic()
+        if left < MIN_SCAN:
+            warn('secrets guard: no time left in the hook for another scan; this %s was not scanned' % sub)
+            continue
+        state, data = gitleaks(list(args), repo, left)
         if state == 'absent':
             warn('secrets guard: gitleaks is not installed, this %s was not scanned' % sub)
         elif state == 'error':
@@ -493,7 +502,7 @@ def scan_read(path):
 
 # ---------- modes ----------
 
-def decide(event):
+def decide(event, deadline):
     """The deny reason for an event, or None."""
     if not isinstance(event, dict):
         return None
@@ -502,7 +511,7 @@ def decide(event):
         return None
     if tool == 'Bash':
         command = data.get('command')
-        return scan_bash(command, cwd) if isinstance(command, str) else None
+        return scan_bash(command, cwd, deadline) if isinstance(command, str) else None
     if tool in ('Write', 'Edit'):
         path, text = data.get('file_path'), data.get('content' if tool == 'Write' else 'new_string')
         if isinstance(path, str) and isinstance(text, str):
@@ -515,13 +524,18 @@ def decide(event):
 
 
 def hook():
+    start = time.monotonic()
     if os.environ.get('WH_SECRETS_GUARD') == '0':
         return
+    try:
+        budget = float(os.environ.get(BUDGET_OVERRIDE) or HOOK_BUDGET)
+    except ValueError:
+        budget = HOOK_BUDGET
     try:
         event = json.loads(sys.stdin.read())
     except ValueError:
         return
-    reason = decide(event)
+    reason = decide(event, start + min(budget, HOOK_BUDGET))
     if reason:
         say(json.dumps({'hookSpecificOutput': {'hookEventName': 'PreToolUse', 'permissionDecision': 'deny',
                                                'permissionDecisionReason': reason}}, ensure_ascii=False))
