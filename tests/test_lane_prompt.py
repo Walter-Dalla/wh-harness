@@ -105,6 +105,19 @@ class LanePromptTest(unittest.TestCase):
         out = self.prompt('f1', '--qa', '--retest', 'QA-f1-01, QA-f1-02')
         self.assertEqual(out[-1], 'Retest: QA-f1-01, QA-f1-02.')
 
+    def test_retest_writes_to_its_own_output_and_retro(self):
+        git(self.repo, 'push', '-q', 'origin', 'impl/demo')
+        self.assertEqual(self.prompt('f1', '--qa', '--retest', 'QA-f1-01')[3],
+                         'Output: %s/qa/f1-retest.md. Retro: %s/retros/qa-f1-retest.md.' % (self.impl, self.impl))
+        self.assertEqual(self.prompt('final', '--qa', '--retest', 'QA-final-01')[3],
+                         'Output: %s/qa/final-retest.md. Retro: %s/retros/qa-final-retest.md.' % (self.impl, self.impl))
+        self.assertEqual(self.prompt('final', '--qa', '--retest', 'QA-final-01', '--retro', 'no')[3],
+                         'Output: %s/qa/final-retest.md. Retro: —.' % self.impl)
+        self.assertEqual(self.prompt('f1', '--qa')[3],
+                         'Output: %s/qa/f1.md. Retro: %s/retros/qa-f1.md.' % (self.impl, self.impl))
+        self.assertEqual(self.prompt('final', '--qa')[3],
+                         'Output: %s/qa/final.md. Retro: %s/retros/qa-final.md.' % (self.impl, self.impl))
+
     def test_code_qa_of_a_small_task(self):
         self.write('src/b.cs', 'small\n')
         self.commit_all('demo-1: b')
