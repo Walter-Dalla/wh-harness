@@ -436,7 +436,8 @@ def _placeholder(value):
 def _password_literal(line, m, code):
     """The `password` match holds a literal value. A quoted value is one (unless a placeholder). A bare value is one
     only in a connection string (`…;Password=v;…`) or, outside code files, on a `KEY=value` config line, and never
-    when it is a name, an attribute, a call or a subscript. `name: value` with a bare value is a type annotation or
+    when it is a name, an attribute, a call or a subscript. A value that starts with `$`, bare or inside double
+    quotes, is a shell expansion, never a literal. `name: value` with a bare value is a type annotation or
     YAML and passes. The shell variables `PWD` and `OLDPWD` are not names of a password."""
     name, sep, value = m.groups()
     before, after = line[:m.start()], line[m.end():]
@@ -444,6 +445,8 @@ def _password_literal(line, m, code):
         return False
     if _placeholder(value):
         return False
+    if value.startswith('$') or value.startswith('"$'):
+        return False  # an expansion ($1, $@, "${VAR}", $(cmd)): the value comes from elsewhere
     if value[0] in '"\'':
         return True
     if sep != '=' or EXPRESSION.fullmatch(value):

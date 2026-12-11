@@ -398,6 +398,18 @@ class GuardFilesTest(GuardCase):
             with self.subTest(file=name, line=line):
                 self.assertPass(self.write(os.path.join(self.repo, name), line))
 
+    def test_shell_expansions_pass_in_every_file_type(self):
+        """QA-guard-08: a value that starts with a dollar sign, bare or double-quoted, is an expansion."""
+        key = PW.upper()
+        for name in ('deploy.sh', 'app.py', 'settings.txt', 'conf.yml'):
+            for value in ('$1', '$@', '"$1"', '${DB_PASS}', '"${DB_PASS:-}"', '$(cat /run/pw)', '"$(pass show db)"'):
+                with self.subTest(file=name, value=value):
+                    self.assertPass(self.write(os.path.join(self.repo, name), key + '=' + value))
+        text = key + '="$1"\n' + key + '="' + self.VALUE + '"\n'
+        proc = self.write(os.path.join(self.repo, 'deploy.sh'), text)
+        self.assertIn('line 2 of the new text', self.reason(proc))
+        self.assertNotIn(self.VALUE, proc.stdout)
+
     def test_literals_are_still_denied_in_code(self):
         cases = [
             ('app.py', PW + ' = "' + self.VALUE + '"'),
