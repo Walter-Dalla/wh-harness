@@ -825,6 +825,40 @@ class ScriptsTest(unittest.TestCase):
         self.assertNotIn('OPEN_PR=', out)
         self.assertTrue(out.endswith('ENV OK\n'), out)
 
+    def test_scope_reads_labels_only_at_the_start_of_a_header_line(self):
+        lane = self.lane('# f · demo · wave W1\n'
+                         'Context: the rules, see Union: rules in `rules/a.md`.\n'
+                         'Owns: `src/*`.\n'
+                         'May touch the minimum of: `other/*`.\n'
+                         'Pair: the May touch of `pair/b.md`.\n'
+                         '## demo-1 · item · internal\n')
+        for f in ('src/a.cs', 'rules/a.md', 'other/b.cs', 'pair/b.md'):
+            self.write(f)
+        self.commit_all()
+        code, out = run(SCOPE, self.repo, '--classify', lane, self.base)
+        self.assertEqual(code, 0, out)
+        self.assertEqual(sorted(out.splitlines()),
+                         ['MAY: other/b.cs', 'OUTSIDE: pair/b.md', 'OUTSIDE: rules/a.md', 'OWN: src/a.cs'])
+
+    def test_scope_names_an_outside_path_cited_below_the_header(self):
+        lane = self.lane('# f · demo · wave W1\n'
+                         'Owns: `src/*`.\n'
+                         '## demo-1 · item · internal\n'
+                         'Also edit `docs/guide.md`.\n'
+                         '## Orchestrator note\n'
+                         'And `notes/`.\n')
+        for f in ('src/a.cs', 'docs/guide.md', 'notes/n.md', 'stray.txt'):
+            self.write(f)
+        self.commit_all()
+        code, out = run(SCOPE, self.repo, lane, self.base)
+        self.assertEqual(code, 1, out)
+        self.assertEqual(sorted(out.splitlines()), [
+            'OUTSIDE: docs/guide.md (cited below the header: move it to the May touch line)',
+            'OUTSIDE: notes/n.md (cited below the header: move it to the May touch line)',
+            'OUTSIDE: stray.txt'])
+        code, out = run(SCOPE, self.repo, '--classify', lane, self.base)
+        self.assertIn('OUTSIDE: docs/guide.md\n', out)  # --classify keeps its format
+
 
 if __name__ == '__main__':
     unittest.main()

@@ -2,9 +2,12 @@
 # Checks that a /wh:implementation lane only changed the files it owns.
 # Usage: scope.sh <lane file> <base> [<ref>=HEAD]
 #        scope.sh --classify <lane file> <base> [<ref>=HEAD]
-# Reads from the lane file the lines "Owns:", "May touch" and "Union:" (paths or globs in backticks; `*` crosses folders).
+# Reads from the lane header the lines that start with "Owns:", "May touch" or "Union:" (paths or globs in backticks;
+# `*` crosses folders); a label inside other prose (`Context:`, `Pair:`, a note) grants no scope.
 # "Union:" are the profile's union files (§ Union files), which every lane may append to.
 # Output: one line per file outside the scope ("OUTSIDE: …", exit 1) and the "May touch" ones ("WARNING expected: …").
+# An OUTSIDE file the lane file cites in backticks anywhere (an item, a note) says so:
+# "OUTSIDE: <file> (cited below the header: move it to the May touch line)".
 # --classify: one line per changed file, "OWN: …", "UNION: …", "MAY: …" or "OUTSIDE: …" (same precedence), exit 0.
 set -u
 classify=0
@@ -36,12 +39,17 @@ if [ $classify -eq 1 ]; then
   exit 0
 fi
 
+# Every path in backticks anywhere in the lane file: an OUTSIDE file cited there belongs on the May touch line.
+mapfile -t cited < <(grep -o '`[^`]*`' "$lane" | tr -d '`' | sed 's|/$|/*|')
+
 out=0
 while IFS= read -r f; do
   [ -n "$f" ] || continue
   if matches "$f" "${own[@]}"; then continue
   elif [ ${#union[@]} -gt 0 ] && matches "$f" "${union[@]}"; then continue
   elif [ ${#may[@]} -gt 0 ] && matches "$f" "${may[@]}"; then echo "WARNING expected: $f"
+  elif [ ${#cited[@]} -gt 0 ] && matches "$f" "${cited[@]}"; then
+    echo "OUTSIDE: $f (cited below the header: move it to the May touch line)"; out=1
   else echo "OUTSIDE: $f"; out=1
   fi
 done < <(changed)
