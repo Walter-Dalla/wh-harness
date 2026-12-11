@@ -20,12 +20,12 @@ the phase in force after its last line. A start is a user entry with the `/wh:im
 or a `Skill` call of either; the next phases start at their markers among the tool calls (`phase_of`): the
 `wh:impl-structure`/`wh:impl-enrich`, `wh:impl-dev` and `wh:impl-qa` (`Mode: code`, `Mode: final`) agents, the
 scripts each phase calls (`plan_state.sh check`, `merge_lane.sh`, `wave_prep.sh`, `report_skeleton.py`,
-`cleanup_worktrees.sh`, `agent_cost.py`, when run: the first word of a command, alone or after `python3`, `bash` or
-`sh`; not when only named as an argument), the first edit or commit in an `impl-`
+`cleanup_worktrees.sh`, `agent_cost.py`, when run: the first word of a command, read as a shell would (quotes,
+operators, heredoc bodies: `shell_words.py`), alone or after `python3`, `bash` or `sh`; not when only named as an
+argument), the first edit or commit in an `impl-`
 worktree, the read of `CLOSE.md`, the `wh:retro`/`wh:cleanup` skills. Nothing counts before the first start.
 On a large task 3 and 4 alternate by the last marker seen: those two rows are an estimate, their sum is not.
-Limits: a session resumed into a new transcript file has no start (no second table); a run inside a repository whose
-own commands call these scripts by name may flip a marker.
+Limits: a session resumed into a new transcript file has no start (no second table).
 Exit 0; `AGENT_COST FAILED: <reason>` and exit 2 on a bad call or a missing transcript.
 """
 import glob
@@ -33,6 +33,9 @@ import json
 import os
 import re
 import sys
+
+sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), '..', '..', '..', 'scripts'))
+import shell_words  # noqa: E402
 
 OPTIONS = ('--session', '--cwd', '--projects')
 FIELDS = ('input_tokens', 'cache_creation_input_tokens', 'cache_read_input_tokens', 'output_tokens')
@@ -47,16 +50,34 @@ class Failed(Exception):
     pass
 
 
-RUNNER = r'(?:(?:python3?(?:\s+-[A-Za-z]+)*|bash|sh)\s+)?'   # `bash -n x.sh` is a syntax check, not a call
+def script_word(words):
+    """Index of the word a simple command runs: the first one, or the first after a runner (`python3`/`python` with
+    its flags, `bash`/`sh` with theirs); None when the runner does not run a file (`python3 -m`/`-c`, `bash -c`) or
+    only checks its syntax (`bash -n`)."""
+    if not words:
+        return None
+    runner = os.path.basename(words[0])
+    if not (re.fullmatch(r'python[0-9.]*', runner) or runner in ('bash', 'sh')):
+        return 0
+    i = 1
+    while i < len(words) and words[i].startswith('-') and words[i] != '-':
+        flag = words[i]
+        if flag in ('-c', '-m') or (runner in ('bash', 'sh') and not flag.startswith('--') and 'n' in flag):
+            return None
+        i += 1 + (runner.startswith('python') and flag in ('-W', '-X', '-Q'))   # flags that take a value
+    return i if i < len(words) else None
 
 
 def calls(command, script):
-    """The Bash command runs the script: its path is the first word of a simple command (at the start or after `;`,
-    `&`, `|`, `(` or a newline), alone or after `python3` with flags, `bash` or `sh`, maybe in one pair of quotes.
-    A script only named as an argument (`git diff`, `grep`, `bash -n`) is not a call. The match (its end is right
-    after the path) or None."""
-    return re.search(r'''(?:^|[;&|(\n])\s*''' + RUNNER + r'''(["']?)(?:[^\s;&|()]*/)?%s\1(?=$|[\s;&|)])'''
-                     % re.escape(script), command)
+    """The Bash command runs the script: in some simple command of `shell_words.commands(command)`, the word it runs
+    (`script_word`) has `script` as its basename. A script only named as an argument (`git diff`, `grep`, `bash -n`,
+    a quoted commit message, a heredoc body) is not a call. The words after the script in that command (maybe
+    none), or None."""
+    for words in shell_words.commands(command):
+        at = script_word(words)
+        if at is not None and os.path.basename(words[at]) == script:
+            return words[at + 1:]
+    return None
 
 
 def phase_of(block, phase):
@@ -88,13 +109,13 @@ def phase_of(block, phase):
     elif name == 'Bash':
         command = text('command')
         found = calls(command, 'plan_state.sh')
-        if found and re.search(r'(^|\s)check(\s|$)', re.split(r'[;&|]', command[found.end():])[0]):
+        if found is not None and 'check' in found:
             marks.append((2, 1, 2))
-        if calls(command, 'merge_lane.sh') or calls(command, 'wave_prep.sh'):
+        if calls(command, 'merge_lane.sh') is not None or calls(command, 'wave_prep.sh') is not None:
             marks.append((3, 1, 4))
         if '/.claude/worktrees/impl-' in command and ' commit' in command:
             marks.append((3, 2, 2))
-        if any(calls(command, s) for s in ('report_skeleton.py', 'cleanup_worktrees.sh', 'agent_cost.py')):
+        if any(calls(command, s) is not None for s in ('report_skeleton.py', 'cleanup_worktrees.sh', 'agent_cost.py')):
             marks.append((6, 2, 6))
     elif name in ('Edit', 'Write', 'NotebookEdit'):
         path = text('file_path') or text('notebook_path')   # NotebookEdit carries notebook_path
