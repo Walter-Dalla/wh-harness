@@ -252,5 +252,78 @@ class GuardBashTest(GuardCase):
         self.assertEqual(len(self.calls()), 2)
 
 
+class GuardFilesTest(GuardCase):
+    def setUp(self):
+        super().setUp()
+        with open(os.path.join(self.repo, '.gitignore'), 'w') as fh:
+            fh.write('.env\nsecret.cfg\n')
+        self.outside = os.path.join(self.tmp, 'plain')
+        os.makedirs(self.outside)
+
+    def write(self, path, content, tool='Write', **extra):
+        field = 'content' if tool == 'Write' else 'new_string'
+        return self.run_guard(self.event(tool, file_path=path, **{field: content}), **extra)
+
+    VALUE = 'Zq8' + 'vT3' + 'mK1p'
+    CASES = [
+        ('password assignment', 'db_' + PW + ' = "' + VALUE + '"'),
+        ('password assignment', 'Server=db;User Id=app;' + PW.capitalize() + '=' + VALUE + ';'),
+        ('password assignment', '"' + PW + '": "' + VALUE + '",'),
+        ('password assignment', 'PWD: ' + VALUE),
+        ('credentials in a URL', 'url = "postgres://app:' + VALUE + '@db.local:5432/x"'),
+        ('private key', '-----BEGIN RSA PRIVA' + 'TE KEY-----'),
+    ]
+
+    def test_each_pattern_is_denied_in_a_tracked_file_without_its_value(self):
+        path = os.path.join(self.repo, 'app', 'settings.txt')
+        for name, line in self.CASES:
+            with self.subTest(line=line):
+                proc = self.write(path, 'first line\n' + line + '\n')
+                reason = self.reason(proc)
+                self.assertIn('line 2 of the new text', reason)
+                self.assertIn('(%s)' % name, reason)
+                self.assertNotIn(self.VALUE, proc.stdout + proc.stderr)
+
+    def test_ignored_file_and_outside_a_repository_pass(self):
+        for _, line in self.CASES:
+            with self.subTest(line=line):
+                self.assertPass(self.write(os.path.join(self.repo, 'secret.cfg'), line))
+                self.assertPass(self.write(os.path.join(self.repo, '.env'), line))
+                self.assertPass(self.write(os.path.join(self.outside, 'notes.txt'), line))
+
+    def test_placeholders_pass(self):
+        path = os.path.join(self.repo, 'settings.txt')
+        for value in ('', '""', '<your password>', '${DB_PASS}', '$DB_PASS', '%DB_PASS%', '{{ db_pass }}', '****',
+                      'xxxx', 'changeme', 'example', PW, 'secret', 'your-db-pass', '"<db pass>"'):
+            with self.subTest(value=value):
+                self.assertPass(self.write(path, PW + '=' + value))
+        self.assertPass(self.write(path, 'url = "postgres://app:${DB_PASS}@db.local/x"'))
+        self.assertPass(self.write(path, 'if ' + PW + ' == other:'))
+
+    def test_gitleaks_allow_passes(self):
+        line = PW + '=' + self.VALUE + '  # gitleaks:allow'
+        self.assertPass(self.write(os.path.join(self.repo, 'settings.txt'), line))
+
+    def test_edit_reads_new_string(self):
+        path = os.path.join(self.repo, 'settings.txt')
+        reason = self.reason(self.write(path, PW + '=' + self.VALUE, tool='Edit'))
+        self.assertIn('password assignment', reason)
+        proc = self.run_guard(self.event('Edit', file_path=path, content=PW + '=' + self.VALUE, new_string='ok'))
+        self.assertPass(proc)
+
+    def test_read_of_env_files(self):
+        for name in ('.env', '.env.local'):
+            with self.subTest(name=name):
+                reason = self.reason(self.run_guard(self.event('Read', file_path=os.path.join(self.repo, name))))
+                self.assertIn('reading %s would put its secrets in the transcript' % name, reason)
+                self.assertIn('WH_ENV_READ=1', reason)
+                self.assertIn('Read tool', reason)
+                self.assertPass(self.run_guard(self.event('Read', file_path=os.path.join(self.repo, name)),
+                                               WH_ENV_READ='1'))
+        for path in ('.env.example', '.env.sample', '.env.template', '.env.dist', 'src/env.py', 'a.env'):
+            with self.subTest(path=path):
+                self.assertPass(self.run_guard(self.event('Read', file_path=os.path.join(self.repo, path))))
+
+
 if __name__ == '__main__':
     unittest.main()

@@ -18,6 +18,11 @@ Reads the event (`tool_name`, `tool_input`, `cwd`) from stdin. A deny is one JSO
   the push scan catches them. `push` scans the commits on no ref of the remote (`--log-opts="<ref> --not
   --remotes=<remote>"`). gitleaks exit 1 with a non-empty report = deny with `<RuleID> · <File>:<StartLine>` of at
   most 5 findings.
+- `Write` (`content`) and `Edit` (`new_string`) on a file git would track (`git check-ignore` exits 1): the first
+  line that looks like a credential (named patterns `password assignment`, `credentials in a URL`, `private key`) is
+  denied, unless its value is a placeholder or the line holds `gitleaks:allow`.
+- `Read` of `.env` or `.env.<anything>` (but the example, sample, template and dist files) is denied;
+  `WH_ENV_READ=1` turns this check off. It sees the `Read` tool only.
 Silent pass: `WH_SECRETS_GUARD=0`; an event that is not a JSON object, has no object `tool_input` or a non-string
 field; gitleaks not on `PATH` (one stderr line: `secrets guard: gitleaks is not installed, this commit was not
 scanned`); a gitleaks run that fails, times out (25 s) or leaves no list report (one stderr line); any error of the
@@ -47,6 +52,12 @@ MAX_LISTED = 5
 NO_VERIFY = 'secrets guard: --no-verify skips the checks of this repository; commit or push without it'
 FOUND = ('secrets guard: gitleaks found {n} secret(s): {items}. Remove the value from the change (a placeholder, '
          'or the variable name), then try again; a false positive gets a `gitleaks:allow` comment on its line.')
+CREDENTIAL = ('secrets guard: line {n} of the new text looks like a credential ({name}). Keep the value outside '
+              'tracked files (an ignored .env, user-secrets) and write a placeholder or the variable name here; a '
+              'false positive gets a `gitleaks:allow` comment on its line.')
+ENV_READ = ('secrets guard: reading {name} would put its secrets in the transcript. Read the variable names from the '
+            'example file or from the Secrets section of the common profile; WH_ENV_READ=1 turns this check off. '
+            'This check sees only the Read tool: a speed bump, not a wall.')
 
 WRAPPERS = {'env', 'command', 'exec', 'nohup', 'time'}
 ASSIGN = re.compile(r'[A-Za-z_][A-Za-z0-9_]*=')
@@ -54,6 +65,17 @@ GIT_ARG_OPTIONS = {'-C', '-c', '--git-dir', '--work-tree', '--namespace', '--sup
 PUSH_ARG_OPTIONS = {'--repo', '-o', '--push-option', '--receive-pack', '--exec'}
 COMMIT_ARG_LETTERS = 'mFcCt'  # short options of `git commit` whose argument follows them
 RAW_GIT = re.compile(r'\bgit\b')
+
+_VALUE = r'''("[^"]*"|'[^']*'|<[^>\n]*>|\{\{.*?\}\}|\$\{[^}]*\}|[^\s;,'"&)\]}]*)'''
+PATTERNS = [
+    ('password assignment', re.compile(r'(?i)(?:password|passwd|pwd)["\']?\s*[:=](?!=)\s*' + _VALUE)),
+    ('credentials in a URL', re.compile(r'(?i)\b[a-z][a-z0-9+.-]*://[^\s/:@]+:([^\s/@]+)@')),
+    ('private key', re.compile('-----BEGIN[ A-Z0-9]*PRIVA' + 'TE KEY-----')),
+]
+PLACEHOLDER_WORDS = {'changeme', 'example', 'password', 'secret'}
+PLACEHOLDER = re.compile(r'<.*>|\$\{.*\}|\$[A-Za-z_][A-Za-z0-9_]*|%[A-Za-z_][A-Za-z0-9_]*%|\{\{.*\}\}|[*xX]+'
+                         r'|(?i:your[-_].*)')
+ENV_EXAMPLES = {'.env.example', '.env.sample', '.env.template', '.env.dist'}
 
 
 # ---------- output that never decides the exit ----------
@@ -308,6 +330,57 @@ def scan_bash(command, cwd):
     return None
 
 
+# ---------- Write, Edit and Read ----------
+
+def _placeholder(value):
+    value = value.strip()
+    if len(value) >= 2 and value[0] == value[-1] and value[0] in '"\'':
+        value = value[1:-1].strip()
+    return not value or value.lower() in PLACEHOLDER_WORDS or bool(PLACEHOLDER.fullmatch(value))
+
+
+def credential(text):
+    """(line number, pattern name) of the first line that looks like a credential, or None."""
+    for n, line in enumerate(text.split('\n'), 1):
+        if 'gitleaks:allow' in line:
+            continue
+        for name, pattern in PATTERNS:
+            for m in pattern.finditer(line):
+                if not m.groups() or not _placeholder(m.group(1)):
+                    return n, name
+    return None
+
+
+def tracked(path):
+    """Git would track `path`: `git check-ignore` exits 1 in the nearest existing folder of the file."""
+    folder = os.path.dirname(path)
+    while folder and not os.path.isdir(folder):
+        parent = os.path.dirname(folder)
+        if parent == folder:
+            return False
+        folder = parent
+    if not folder:
+        return False
+    proc = git(folder, 'check-ignore', '-q', path)
+    return proc is not None and proc.returncode == 1
+
+
+def scan_file(path, text):
+    if not path or not text or not tracked(path):
+        return None
+    hit = credential(text)
+    return CREDENTIAL.format(n=hit[0], name=hit[1]) if hit else None
+
+
+def scan_read(path):
+    name = os.path.basename(path)
+    if os.environ.get('WH_ENV_READ') == '1' or name in ENV_EXAMPLES:
+        return None
+    if name == '.env' or name.startswith('.env.'):
+        return ENV_READ.format(name=name)
+    return None
+
+
 # ---------- modes ----------
 
 def decide(event):
@@ -320,6 +393,14 @@ def decide(event):
     if tool == 'Bash':
         command = data.get('command')
         return scan_bash(command, cwd) if isinstance(command, str) else None
+    if tool in ('Write', 'Edit'):
+        path, text = data.get('file_path'), data.get('content' if tool == 'Write' else 'new_string')
+        if isinstance(path, str) and isinstance(text, str):
+            return scan_file(path, text)
+        return None
+    if tool == 'Read':
+        path = data.get('file_path')
+        return scan_read(path) if isinstance(path, str) else None
     return None
 
 
