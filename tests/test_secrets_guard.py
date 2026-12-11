@@ -412,6 +412,18 @@ class GuardFilesTest(GuardCase):
                 self.assertIn('(password assignment)', self.reason(proc))
                 self.assertNotIn(self.VALUE, proc.stdout)
 
+    def test_write_into_a_folder_that_does_not_exist_yet(self):
+        """QA-guard-07: check-ignore runs from the nearest existing folder, so a new folder is still checked."""
+        line = PW + ' = "' + self.VALUE + '"'
+        new = os.path.join(self.repo, 'new', 'deeper', 'cfg.txt')
+        self.assertFalse(os.path.exists(os.path.dirname(new)))
+        self.assertIn('(password assignment)', self.reason(self.write(new, line)))
+        with open(os.path.join(self.repo, '.gitignore'), 'a') as fh:
+            fh.write('ignored-dir/\n')
+        self.assertPass(self.write(os.path.join(self.repo, 'ignored-dir', 'sub', 'cfg.txt'), line))
+        self.assertPass(self.write(os.path.join(self.outside, 'new', 'cfg.txt'), line))
+        self.assertFalse(os.path.exists(os.path.join(self.repo, 'new')))
+
     def test_gitleaks_allow_passes(self):
         line = PW + '=' + self.VALUE + '  # gitleaks:allow'
         self.assertPass(self.write(os.path.join(self.repo, 'settings.txt'), line))
