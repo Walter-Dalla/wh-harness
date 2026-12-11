@@ -115,8 +115,11 @@ PLACEHOLDER = re.compile(r'<.*>|\$\{.*\}|\$[A-Za-z_][A-Za-z0-9_]*|%[A-Za-z_][A-Z
                          r'|[*xX]+|…|\.\.\.|(?i:your[-_].*)')
 # A bare value in code is a name, not a literal: an identifier, an attribute (`args.pw`), a call or a subscript.
 EXPRESSION = re.compile(r'[A-Za-z_][A-Za-z0-9_]*(\.[A-Za-z_][A-Za-z0-9_]*)+|.*[(\[].*')
-# What may precede the name on a `KEY=value` line: a YAML list dash (a compose `environment:` item), `export`.
-CONFIG_LINE = re.compile(r'\s*(-\s+)?(export\s+)?[\w.-]*')
+# What may precede the name on a `KEY=value` line: a YAML list dash (a compose `environment:` item), `export`, a
+# Dockerfile `ENV` or `ARG` (its first pair only).
+CONFIG_LINE = re.compile(r'\s*(-\s+)?((?:export|(?i:env|arg))\s+)?[\w.-]*')
+# The text before the name ends in a command option (`--password=`, `--db-password=`, `-password=`).
+OPTION = re.compile(r'(?:^|[\s"\'])--?[\w-]*$')
 CODE_EXTENSIONS = {'.py', '.pyi', '.js', '.mjs', '.cjs', '.ts', '.tsx', '.jsx', '.go', '.rs', '.java', '.kt', '.kts',
                    '.cs', '.fs', '.vb', '.rb', '.php', '.swift', '.c', '.h', '.cc', '.cpp', '.hpp', '.m', '.scala',
                    '.lua', '.gd', '.dart', '.ex', '.exs', '.clj', '.groovy', '.r', '.jl'}
@@ -494,8 +497,9 @@ def _placeholder(value):
 
 def _password_literal(line, m, code):
     """The `password` match holds a literal value. A quoted value is one (unless a placeholder). A bare value is one
-    only in a connection string (`…;Password=v;…`) or, outside code files, on a `KEY=value` config line, and never
-    when it is a name, an attribute, a call or a subscript. A value that starts with `$`, bare or inside double
+    only in a connection string (`…;Password=v;…`) or, outside code files, on a `KEY=value` config line (a Dockerfile
+    `ENV`/`ARG` line too) or attached to a command option (`--password=v`), and never when it is a name, an
+    attribute, a call or a subscript. A value that starts with `$`, bare or inside double
     quotes, is a shell expansion, never a literal. `name: value` with a bare value is a type annotation or
     YAML and passes. The shell variables `PWD` and `OLDPWD` are not names of a password."""
     name, sep, value = m.groups()
@@ -512,8 +516,11 @@ def _password_literal(line, m, code):
         return False
     if after.startswith(';') or before.rstrip().endswith(';'):
         return True
-    config = CONFIG_LINE.fullmatch(before) and (not after.strip() or after.lstrip().startswith('#'))
-    return bool(config) and not code
+    if code:
+        return False
+    if OPTION.search(before):
+        return True  # a value attached to a command option, whatever follows it
+    return bool(CONFIG_LINE.fullmatch(before) and (not after.strip() or after.lstrip().startswith('#')))
 
 
 def credential(text, path=''):

@@ -521,6 +521,28 @@ class GuardFilesTest(GuardCase):
             with self.subTest(line=line):
                 self.assertPass(self.write(path, line))
 
+    def test_dockerfile_lines_and_option_values_are_literals(self):
+        key, v = PW.upper(), self.VALUE
+        denied = [
+            ('Dockerfile', 'ENV DB_' + key + '=' + v), ('Dockerfile', 'ARG ' + key + '=' + v),
+            ('Dockerfile', 'env db_' + PW + '=' + v), ('run.sh', 'cmd --' + PW + '=' + v),
+            ('run.sh', 'mysql --' + PW + '=' + v + ' -u root db'), ('run.sh', 'cmd --db-' + PW + '=' + v),
+            ('run.sh', 'tool -' + PW + '=' + v + ' x'),
+        ]
+        for name, line in denied:
+            with self.subTest(file=name, line=line):
+                proc = self.write(os.path.join(self.repo, name), line)
+                self.assertIn('(password assignment)', self.reason(proc))
+                self.assertNotIn(v, proc.stdout + proc.stderr)
+        passing = [
+            ('Dockerfile', 'ENV DB_' + key + '=$DB_' + key), ('Dockerfile', 'ARG ' + key + '=changeme'),
+            ('Dockerfile', 'ARG ' + key), ('run.sh', 'cmd --' + PW + '=$PW'), ('run.sh', 'cmd --' + PW + '="$PW"'),
+            ('run.sh', 'cmd --' + PW + '=<' + PW + '>'), ('app.py', 'cmd = f"--' + PW + '={pw}"'),
+        ]
+        for name, line in passing:
+            with self.subTest(file=name, line=line):
+                self.assertPass(self.write(os.path.join(self.repo, name), line))
+
 
 class GuardRangeTest(GuardCase):
     def setUp(self):
