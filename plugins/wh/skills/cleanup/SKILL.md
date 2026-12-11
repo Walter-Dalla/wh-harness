@@ -49,6 +49,8 @@ For each affected `.md` from step 1: old name replaced by the new, the deleted o
 
 ## 6. Worktrees
 
+With `slug`, before removing anything: `python3 -I ${CLAUDE_PLUGIN_ROOT}/scripts/secrets_guard.py --range <main>..impl/<slug>`; `SECRETS FOUND` = stop and report, the worktrees stay.
+
 With `slug`: `${CLAUDE_PLUGIN_ROOT}/skills/implementation/scripts/cleanup_worktrees.sh <root> <slug> --main <main>` (first with `--dry-run`, to list; then for real). It removes only the worktrees **of the run**: branch `impl/<slug>-*`, and `worktree-agent-*` whose HEAD is a commit of `<main>..impl/<slug>` (that branch goes with it, `git branch -D`); an uncommitted change becomes a commit `wip: <branch>` on the worktree's branch first (detached HEAD: branch `wt/<folder>`); locked worktrees are unlocked; `git worktree prune` at the end. Every other worktree (owner, another session) is printed as `KEPT` and goes in the answer. `--integration` also removes the `impl/<slug>` worktree: only when the branch is already pushed. The `impl/…` branches stay.
 
 Without `slug`: by hand, the worktrees whose branch is already merged into `HEAD` (`git branch --merged HEAD`), each with the same steps: `git -C <wt> status --porcelain` with output = `git -C <wt> add -A` and a commit in the format of profile § Commit; `git worktree remove <wt>` (`--force` only for a change already saved in `<main>` or `origin/<branch>`); `git worktree prune`.
