@@ -92,6 +92,8 @@ WRAPPERS = {
     'command': set(), 'exec': {'-a'}, 'nohup': set(), 'time': {'-f', '--format', '-o', '--output'},
 }
 ASSIGN = re.compile(r'[A-Za-z_][A-Za-z0-9_]*=')
+RESERVED = {'if', 'then', 'elif', 'else', 'do', 'while', 'until', '!', '{'}  # words before a command, skipped
+SHELL_ARG_OPTIONS = {'--rcfile', '--init-file'}  # long options of `bash` whose argument follows them
 GIT_ARG_OPTIONS = {'-C', '-c', '--git-dir', '--work-tree', '--namespace', '--super-prefix', '--config-env'}
 PUSH_ARG_OPTIONS = {'--repo', '-o', '--push-option', '--receive-pack', '--exec'}
 COMMIT_ARG_LETTERS = 'mFcCt'  # short options of `git commit` whose argument follows them
@@ -192,12 +194,15 @@ def git(repo, *args):
 # ---------- Bash: finding git commit and push ----------
 
 def _skip_prefix(words):
-    """Drops leading `NAME=value` words and the wrappers that run the rest (`env` with its options)."""
+    """Drops leading `NAME=value` words, reserved words (`if`, `do`, `!`, `{`…; `function` with its name) and the
+    wrappers that run the rest (`env` with its options)."""
     i = 0
     while i < len(words):
         w = words[i]
-        if ASSIGN.match(w):
+        if ASSIGN.match(w) or w in RESERVED:
             i += 1
+        elif w == 'function':
+            i += 2
         elif os.path.basename(w) in WRAPPERS:
             takes_arg = WRAPPERS[os.path.basename(w)]
             i += 1
@@ -213,16 +218,19 @@ def _skip_prefix(words):
 
 
 def _shell_inner(words):
-    """The inner text of `bash -c <word>` / `sh -c <word>` (other options before it, `-o <name>` too), or None."""
+    """The inner text of `bash -c <word>` / `sh -c <word>` (other options before it, `-o <name>`, `-O <shopt>` and
+    `--rcfile <file>` too), or None."""
     i, has_c = 1, False
     while i < len(words) and words[i][:1] in '-+' and words[i] not in ('--', '-', '+'):
         w = words[i]
         i += 1
         if w.startswith('--'):
+            if w in SHELL_ARG_OPTIONS:
+                i += 1
             continue
         has_c = has_c or 'c' in w[1:]
-        if w.endswith('o'):
-            i += 1  # `-o <name>`, `-euo <name>`
+        if w[-1] in 'oO':
+            i += 1  # `-o <name>`, `-euo <name>`, `-O <shopt>`
     return words[i] if has_c and i < len(words) else None
 
 
@@ -300,7 +308,7 @@ def _closing(text, j):
 
 def _substitutions(text):
     """The command substitutions the shell would run in `text`: the text between backquotes and inside `$( … )`,
-    unquoted or inside double quotes. Single quotes, a comment and the body of a heredoc with a quoted delimiter
+    unquoted or inside double quotes, and inside an unquoted `<( … )` or `>( … )`. Single quotes, a comment and the body of a heredoc with a quoted delimiter
     are literal text: never read again (a commit message may quote a git command)."""
     out, i, n, double = [], 0, len(text), False
     while i < n:
@@ -317,7 +325,8 @@ def _substitutions(text):
             end = text.find('`', i + 1)
             out.append(text[i + 1:] if end < 0 else text[i + 1:end])
             i = n if end < 0 else end + 1
-        elif text.startswith('$(', i) and not text.startswith('$((', i):
+        elif (text.startswith('$(', i) and not text.startswith('$((', i)) or (
+                not double and c in '<>' and text.startswith('(', i + 1)):  # `<( … )`, `>( … )`
             j, closed = _closing(text, i + 2)
             out.append(text[i + 2:j - 1 if closed else j])
             i = j

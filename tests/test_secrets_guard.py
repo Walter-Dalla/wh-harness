@@ -343,6 +343,22 @@ class GuardBashTest(GuardCase):
             with self.subTest(command=command):
                 self.assertIn('--no-verify', self.reason(self.bash(command)))
 
+    def test_reserved_words_process_substitutions_and_shell_options_are_followed(self):
+        for command in ('if true; then git push --no-verify; fi', 'if git commit --no-verify -m x; then :; fi',
+                        'while ! git push --no-verify; do sleep 1; done', 'until git push --no-verify; do :; done',
+                        'for x in a; do git push --no-verify; done', '{ git push --no-verify; }',
+                        '! git push --no-verify',
+                        'if x; then :; elif git push --no-verify; then :; else git commit -n -m x; fi',
+                        'function f { git push --no-verify; }; f', 'diff <(git push --no-verify) x',
+                        'tee >(git push --no-verify)', 'bash --rcfile x -c "git push --no-verify"',
+                        'bash --init-file x -c "git push --no-verify"', 'bash -O extglob -c "git push --no-verify"',
+                        'bash --norc -c "git push --no-verify"', 'bash -euo pipefail -c "git push --no-verify"'):
+            with self.subTest(command=command):
+                self.assertIn('--no-verify', self.reason(self.bash(command)))
+        self.assertEqual(self.calls(), [])
+        self.assertPass(self.bash('if true; then git commit -m x; fi'))
+        self.assertEqual(len(self.calls()), 1)
+
 
 class GuardFilesTest(GuardCase):
     def setUp(self):
