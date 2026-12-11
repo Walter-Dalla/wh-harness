@@ -7,7 +7,8 @@ Read with `shlex` (POSIX mode, punctuation characters, no comment characters): q
 is one word, whatever it holds. A comment, an unquoted `#` that starts a word (line start, after whitespace or an
 operator character), is dropped up to the end of its line, as the shell does; a `#` inside a word (`a#b`, a URL
 fragment) or inside quotes is text. A command ends at an operator outside quotes (`;`, `&`, `&&`, `|`, `||`, `(`,
-`)` and their runs, such as `);`) and at a newline outside quotes; a line ending in a backslash goes on in the next line.
+`)` and their runs, such as `);`) and at a newline outside quotes; a line ending in a backslash goes on in the next
+line.
 A redirection stays among its command's words (`2>&1` gives `2`, `>&`, `1`; `<<'EOF'` gives `<<`, `EOF`). After a
 `<<` (or `<<-`) the heredoc body is skipped up to the line that holds only the delimiter (quotes around it removed;
 `<<-` also accepts leading tabs); a here-string `<<<` is only a word. A substitution `$(...)` is not parsed as one:
