@@ -788,6 +788,43 @@ class ScriptsTest(unittest.TestCase):
                 lines = fh.read().splitlines()
         self.assertNotIn('/retro/', lines)
 
+    def test_impl_env_lists_open_impl_prs(self):
+        self.bare_remote()
+        bindir = os.path.join(self.tmp, 'bin')
+        os.makedirs(bindir)
+        fake = os.path.join(bindir, 'gh')
+        calls = os.path.join(self.tmp, 'gh-calls')
+
+        def fake_gh(pr_list):
+            with open(fake, 'w', encoding='utf-8') as fh:
+                fh.write('#!/usr/bin/env bash\n'
+                         '[ "$1 $2" = "repo view" ] && exit 0\n'
+                         f'if [ "$1 $2" = "pr list" ]; then printf \'%s\\n\' "$*" >> {calls}; {pr_list}; fi\n'
+                         'exit 1\n')
+            os.chmod(fake, 0o755)
+
+        path = bindir + ':/usr/bin:/bin'
+        fake_gh("printf '12 impl/site\\n15 impl/other\\n'; exit 0")  # what the real one prints after the jq filter
+        code, out = run(ENV, self.repo, 'demo', '--no-pull', PATH=path)
+        self.assertEqual(code, 0, out)
+        lines = out.splitlines()
+        i = lines.index('PR_MODE=github')
+        self.assertEqual(lines[i + 1:i + 3], ['OPEN_PR=12 impl/site', 'OPEN_PR=15 impl/other'])
+        self.assertEqual(len([l for l in lines if l.startswith('OPEN_PR=')]), 2)
+        with open(os.path.join(self.repo, '.impl', 'demo', 'env'), encoding='utf-8') as fh:
+            self.assertEqual(fh.read(), out.replace('ENV OK\n', ''))
+        with open(calls, encoding='utf-8') as fh:
+            call = fh.read()
+        self.assertIn('--state open', call)
+        self.assertIn('startswith("impl/")', call)  # the filter on impl/ heads is in the call
+
+        fake_gh('exit 1')  # a failing gh pr list: no line, never ENV FAILED
+        code, out = run(ENV, self.repo, 'demo', '--no-pull', PATH=path)
+        self.assertEqual(code, 0, out)
+        self.assertIn('PR_MODE=github\n', out)
+        self.assertNotIn('OPEN_PR=', out)
+        self.assertTrue(out.endswith('ENV OK\n'), out)
+
 
 if __name__ == '__main__':
     unittest.main()
