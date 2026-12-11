@@ -57,7 +57,7 @@ Profile § Harness `—` and the client is a web page: drive it with the plugin'
 `node ${CLAUDE_PLUGIN_ROOT}/skills/qa-visual/scripts/cdp.mjs <steps.json> [--size <W>x<H>] [--scheme light|dark] [--console fail|show|ignore]`
 
 - No dependency: Node 22 or newer and a Chromium (the header of the file lists where it looks, the steps and the output). `CDP FAILED` = "Blocked (needs Node 22 and a Chromium)".
-- One steps file per scenario, in the scenarios folder of profile § Output: `goto`, `click`, `type`, `key` (real input), `wait` (by text or state), `eval` (reads; with `expect` it asserts), `shot` (viewport, whole page or one element, below the fold included), plus `size`, `scheme` and `storage` for resolution, theme and language.
+- One steps file per scenario, in the scenarios folder of profile § Output: `goto`, `click` (it scrolls the element to the center first; `noScroll` keeps the page still), `type`, `key` (real input), `wait` (by text or state, any truthy value; an expression, not statements), `eval` (reads; with `expect` it asserts), `shot` (viewport, whole page or one element, below the fold included), plus `size`, `scheme` and `storage` for resolution, theme and language.
 - A layout question is answered by an `eval` that measures (bounding boxes, `scrollWidth <= clientWidth`); the screenshot is the evidence you still open and read.
 - `--console show` when the scenario provokes expected errors (a refused request logs one); every `CONSOLE` line left unexplained is a finding.
 
