@@ -287,7 +287,8 @@ class GuardFilesTest(GuardCase):
         ('password assignment', 'db_' + PW + ' = "' + VALUE + '"'),
         ('password assignment', 'Server=db;User Id=app;' + PW.capitalize() + '=' + VALUE + ';'),
         ('password assignment', '"' + PW + '": "' + VALUE + '",'),
-        ('password assignment', 'PWD: ' + VALUE),
+        ('password assignment', 'DB_PWD=' + VALUE),
+        ('password assignment', 'export ' + PW.upper() + '=' + VALUE + '  # prod'),
         ('credentials in a URL', 'url = "postgres://app:' + VALUE + '@db.local:5432/x"'),
         ('private key', '-----BEGIN RSA PRIVA' + 'TE KEY-----'),
     ]
@@ -317,6 +318,37 @@ class GuardFilesTest(GuardCase):
                 self.assertPass(self.write(path, PW + '=' + value))
         self.assertPass(self.write(path, 'url = "postgres://app:${DB_PASS}@db.local/x"'))
         self.assertPass(self.write(path, 'if ' + PW + ' == other:'))
+
+    def test_names_expressions_and_annotations_pass(self):
+        """QA-guard-02: a password name with no literal value is ordinary work, in code and in config."""
+        env_var = 'os.environ["' + PW.upper() + '"]'
+        cases = [
+            ('run.sh', 'PWD=/home/x'), ('run.sh', 'OLDPWD=/a'), ('run.sh', 'cd "$PWD"'), ('conf.yml', 'pwd: /srv'),
+            ('app.py', 'def login(user, ' + PW + ': str):'), ('app.py', PW + '=' + env_var),
+            ('app.py', PW + '=args.' + PW), ('app.py', PW + ' = os.getenv("DB_PASS")'),
+            ('app.py', PW + ' = ' + 'pw_value'),
+            ('app.py', 'self.' + PW + ' = ' + PW), ('README.md', 'Server=db;' + PW.capitalize() + '=…;'),
+            ('README.md', 'set `' + PW.capitalize() + '=...;` in the connection string'),
+            ('app.py', 'url = f"postgres://{user}:{pw}@db.local/x"'), ('settings.txt', PW + '_hash=abc'),
+        ]
+        for name, line in cases:
+            with self.subTest(file=name, line=line):
+                self.assertPass(self.write(os.path.join(self.repo, name), line))
+
+    def test_literals_are_still_denied_in_code(self):
+        cases = [
+            ('app.py', PW + ' = "' + self.VALUE + '"'),
+            ('app.py', 'connect(' + PW + "='" + self.VALUE + "')"),
+            ('app.py', 'conn = "Server=db;' + PW.capitalize() + '=' + self.VALUE + ';"'),
+            ('conf.yml', PW + ': "' + self.VALUE + '"'),
+            ('deploy.sh', PW.upper() + '=' + self.VALUE),
+            ('app.ini', PW + ' = ' + self.VALUE),
+        ]
+        for name, line in cases:
+            with self.subTest(file=name, line=line):
+                proc = self.write(os.path.join(self.repo, name), line)
+                self.assertIn('(password assignment)', self.reason(proc))
+                self.assertNotIn(self.VALUE, proc.stdout)
 
     def test_gitleaks_allow_passes(self):
         line = PW + '=' + self.VALUE + '  # gitleaks:allow'
@@ -406,8 +438,8 @@ class GuardRangeTest(GuardCase):
     def test_found_with_stdout_closed_still_exits_1(self):
         report = json.dumps([leak('rule-a', 'x.py', 3)])
         env = dict(self.env, FAKE_GL_EXIT='1', FAKE_GL_REPORT=report)
-        proc = subprocess.run([shutil.which('bash'), '-c', '"$0" -I "$1" --range "$2" --repo "$3" >&-', sys.executable, SCRIPT,
-                               self.span, self.repo], env=env, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
+        command = '"$0" -I "$1" --range "$2" --repo "$3" >&-'
+        proc = subprocess.run([shutil.which('bash'), '-c', command, sys.executable, SCRIPT, self.span, self.repo], env=env, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
                               universal_newlines=True)
         self.assertEqual(proc.returncode, 1, proc.stderr)
         self.assertEqual(proc.stderr, '')

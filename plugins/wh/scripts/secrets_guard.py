@@ -20,7 +20,9 @@ Reads the event (`tool_name`, `tool_input`, `cwd`) from stdin. A deny is one JSO
   most 5 findings.
 - `Write` (`content`) and `Edit` (`new_string`) on a file git would track (`git check-ignore` exits 1): the first
   line that looks like a credential (named patterns `password assignment`, `credentials in a URL`, `private key`) is
-  denied, unless its value is a placeholder or the line holds `gitleaks:allow`.
+  denied, unless its value is a placeholder or the line holds `gitleaks:allow`. A password counts only as a literal:
+  a quoted value, or a bare one in a connection string or (outside code files) on a `KEY=value` line; a name, an
+  attribute, a call, a subscript, a `name: type` and the shell variables `PWD`/`OLDPWD` pass.
 - `Read` of `.env` or `.env.<anything>` (but the example, sample, template and dist files) is denied;
   `WH_ENV_READ=1` turns this check off. It sees the `Read` tool only.
 Silent pass: `WH_SECRETS_GUARD=0`; an event that is not a JSON object, has no object `tool_input` or a non-string
@@ -78,14 +80,19 @@ COMMIT_ARG_LETTERS = 'mFcCt'  # short options of `git commit` whose argument fol
 RAW_GIT = re.compile(r'\bgit\b')
 
 _VALUE = r'''("[^"]*"|'[^']*'|<[^>\n]*>|\{\{.*?\}\}|\$\{[^}]*\}|[^\s;,'"&)\]}]*)'''
-PATTERNS = [
-    ('password assignment', re.compile(r'(?i)(?:password|passwd|pwd)["\']?\s*[:=](?!=)\s*' + _VALUE)),
-    ('credentials in a URL', re.compile(r'(?i)\b[a-z][a-z0-9+.-]*://[^\s/:@]+:([^\s/@]+)@')),
-    ('private key', re.compile('-----BEGIN[ A-Z0-9]*PRIVA' + 'TE KEY-----')),
-]
+# Groups: the name, the separator, the value. The name stands alone (`db_password` yes, `OLDPWD` no).
+PASSWORD = re.compile(r'(?i)(?<![a-z0-9])(password|passwd|pwd)(?![a-z0-9])["\']?\s*([:=])(?!=)\s*' + _VALUE)
+URL = re.compile(r'(?i)\b[a-z][a-z0-9+.-]*://[^\s/:@]+:([^\s/@]+)@')
+PRIVATE_KEY = re.compile('-----BEGIN[ A-Z0-9]*PRIVA' + 'TE KEY-----')
 PLACEHOLDER_WORDS = {'changeme', 'example', 'password', 'secret'}
-PLACEHOLDER = re.compile(r'<.*>|\$\{.*\}|\$[A-Za-z_][A-Za-z0-9_]*|%[A-Za-z_][A-Za-z0-9_]*%|\{\{.*\}\}|[*xX]+'
-                         r'|(?i:your[-_].*)')
+PLACEHOLDER = re.compile(r'<.*>|\$\{.*\}|\$[A-Za-z_][A-Za-z0-9_]*|%[A-Za-z_][A-Za-z0-9_]*%|\{\{.*\}\}|\{[^{}]*\}'
+                         r'|[*xX]+|…|\.\.\.|(?i:your[-_].*)')
+# A bare value in code is a name, not a literal: an identifier, an attribute (`args.pw`), a call or a subscript.
+EXPRESSION = re.compile(r'[A-Za-z_][A-Za-z0-9_]*(\.[A-Za-z_][A-Za-z0-9_]*)+|.*[(\[].*')
+CONFIG_LINE = re.compile(r'\s*(export\s+)?[\w.-]*')  # what may precede the name on a `KEY=value` line
+CODE_EXTENSIONS = {'.py', '.pyi', '.js', '.mjs', '.cjs', '.ts', '.tsx', '.jsx', '.go', '.rs', '.java', '.kt', '.kts',
+                   '.cs', '.fs', '.vb', '.rb', '.php', '.swift', '.c', '.h', '.cc', '.cpp', '.hpp', '.m', '.scala',
+                   '.lua', '.gd', '.dart', '.ex', '.exs', '.clj', '.groovy', '.r', '.jl'}
 ENV_EXAMPLES = {'.env.example', '.env.sample', '.env.template', '.env.dist'}
 
 
@@ -350,15 +357,40 @@ def _placeholder(value):
     return not value or value.lower() in PLACEHOLDER_WORDS or bool(PLACEHOLDER.fullmatch(value))
 
 
-def credential(text):
-    """(line number, pattern name) of the first line that looks like a credential, or None."""
+def _password_literal(line, m, code):
+    """The `password` match holds a literal value. A quoted value is one (unless a placeholder). A bare value is one
+    only in a connection string (`…;Password=v;…`) or, outside code files, on a `KEY=value` config line, and never
+    when it is a name, an attribute, a call or a subscript. `name: value` with a bare value is a type annotation or
+    YAML and passes. The shell variables `PWD` and `OLDPWD` are not names of a password."""
+    name, sep, value = m.groups()
+    before, after = line[:m.start()], line[m.end():]
+    if name == 'PWD' and not before.endswith('_'):
+        return False
+    if _placeholder(value):
+        return False
+    if value[0] in '"\'':
+        return True
+    if sep != '=' or EXPRESSION.fullmatch(value):
+        return False
+    if after.startswith(';') or before.rstrip().endswith(';'):
+        return True
+    config = CONFIG_LINE.fullmatch(before) and (not after.strip() or after.lstrip().startswith('#'))
+    return bool(config) and not code
+
+
+def credential(text, path=''):
+    """(line number, pattern name) of the first line that looks like a credential, or None. `path` tells a code
+    file (by its extension) from a config file."""
+    code = os.path.splitext(path)[1].lower() in CODE_EXTENSIONS
     for n, line in enumerate(text.split('\n'), 1):
         if 'gitleaks:allow' in line:
             continue
-        for name, pattern in PATTERNS:
-            for m in pattern.finditer(line):
-                if not m.groups() or not _placeholder(m.group(1)):
-                    return n, name
+        if any(_password_literal(line, m, code) for m in PASSWORD.finditer(line)):
+            return n, 'password assignment'
+        if any(not _placeholder(m.group(1)) for m in URL.finditer(line)):
+            return n, 'credentials in a URL'
+        if PRIVATE_KEY.search(line):
+            return n, 'private key'
     return None
 
 
@@ -379,7 +411,7 @@ def tracked(path):
 def scan_file(path, text):
     if not path or not text or not tracked(path):
         return None
-    hit = credential(text)
+    hit = credential(text, path)
     return CREDENTIAL.format(n=hit[0], name=hit[1]) if hit else None
 
 
