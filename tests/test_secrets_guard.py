@@ -55,6 +55,7 @@ class GuardCase(unittest.TestCase):
         bare = os.path.join(self.tmp, 'gitonly')
         os.makedirs(bare)
         os.symlink(shutil.which('git'), os.path.join(bare, 'git'))
+        os.symlink(sys.executable, os.path.join(bare, 'python3'))  # the hooks.json command calls python3
         self.args_file = os.path.join(self.tmp, 'args.jsonl')
         base = {k: v for k, v in os.environ.items() if not k.startswith(('WH_', 'FAKE_GL_', 'GIT_'))}
         self.env = dict(base, PATH=fake + os.pathsep + bare, FAKE_GL_ARGS=self.args_file)
@@ -232,9 +233,8 @@ class GuardBashTest(GuardCase):
         self.assertEqual(entry['matcher'], 'Bash|Write|Edit|Read')
         (hook,) = entry['hooks']
         self.assertEqual(hook['timeout'], 30)
-        path = self.env['PATH'] + os.pathsep + os.path.dirname(shutil.which('dirname'))  # the walk calls dirname
-        env = dict(self.env, PATH=path, CLAUDE_PLUGIN_ROOT=os.path.join(ROOT, 'plugins', 'wh'),
-                   **self.found(leak('rule', 'f', 1)))
+        # PATH has git, python3 and the fake gitleaks only: the walk calls no external command (no dirname).
+        env = dict(self.env, CLAUDE_PLUGIN_ROOT=os.path.join(ROOT, 'plugins', 'wh'), **self.found(leak('rule', 'f', 1)))
         stdin = self.event('Bash', command='git commit -m x')
         deep = os.path.join(self.repo, 'src', 'deep')
         os.makedirs(deep)
@@ -246,6 +246,24 @@ class GuardBashTest(GuardCase):
         proc = subprocess.run([bash, '-c', hook['command']], input=stdin, env=env, cwd=deep,
                               stdout=subprocess.PIPE, universal_newlines=True, timeout=20)
         self.assertIn('rule · f:1', self.reason(proc))
+
+    def test_hooks_json_walks_end_at_once_without_dirname(self):
+        with open(os.path.join(ROOT, 'plugins', 'wh', 'hooks', 'hooks.json'), encoding='utf-8') as fh:
+            hooks = json.load(fh)['hooks']
+        bash = shutil.which('bash')
+        empty = os.path.join(self.tmp, 'emptybin')
+        os.makedirs(empty)
+        deep = os.path.join(self.tmp, 'a', 'b', 'c')
+        os.makedirs(deep)
+        for event in ('UserPromptSubmit', 'PreToolUse'):
+            command = hooks[event][0]['hooks'][0]['command']
+            self.assertNotIn('dirname', command)
+            for cwd in (deep, '/'):
+                with self.subTest(event=event, cwd=cwd):
+                    proc = subprocess.run([bash, '-c', command], input='{}', cwd=cwd, timeout=5,
+                                          env={'PATH': empty, 'CLAUDE_PLUGIN_ROOT': os.path.join(self.tmp, 'none')},
+                                          stdout=subprocess.PIPE, stderr=subprocess.PIPE, universal_newlines=True)
+                    self.assertEqual((proc.returncode, proc.stdout), (0, ''), proc.stderr)
 
     def test_two_commands_one_scan_each(self):
         self.assertPass(self.bash('git add . && git commit -m a && git push origin main'))
