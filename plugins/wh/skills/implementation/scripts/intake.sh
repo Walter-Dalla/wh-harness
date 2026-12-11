@@ -3,15 +3,19 @@
 # resolves the pending files and the slug, or gives the next free pending id. `KEY=VALUE` lines on stdout.
 #
 #   intake.sh <root> [--dir <folder>] [--no-plan] [<P-NNN | path.md | text>…]
-#                                             PENDING_DIR=, INTAKE=file|raw|plan, PENDING=, SLUG=, INTAKE OK
+#                                             PENDING_DIR=, INTAKE=file|raw|plan, PENDING=, SLUG=, [BLOCKED=,] INTAKE OK
 #   intake.sh <root> [--dir <folder>] --next   P-NNN (highest id in the folder, its done/ or the git history + 1)
 #
 # Pending folder: <root>/pending/, always; `--dir <folder>` (relative to <root>, or absolute) redirects this call to a
 # folder the owner named, which must exist. pending/ is created when missing, is local to the clone and never
 # committed: when git does not ignore it yet, it goes in .git/info/exclude (the line in .gitignore is the repo's:
 # /wh:adopt adds it). Landed files move to the done/ subfolder. With no argument, every P-*.md whose first 10
-# lines hold the line `status: open`. Every token resolved (an id with exactly one P-NNN-*.md, or a .md inside the
-# folder) = file intake; any other token = raw intake (the owner describing an item), the resolved files listed as
+# lines hold the line `status: open` and no line `blocked: <text>` (an optional front matter field: the item waits on
+# something only the owner gives); those blocked files are listed apart, after SLUG=, as one line
+# `BLOCKED=<paths, space separated>` (no line when there is none), and every open file blocked = `INTAKE FAILED: no
+# open pending file in <dir> that is not blocked`. A file named by id or path is taken even when blocked, with no
+# BLOCKED= line; plans are judged as below, blocked or not. Every token resolved (an id with exactly one
+# P-NNN-*.md, or a .md inside the folder) = file intake; any other token = raw intake (the owner describing an item), the resolved files listed as
 # merge targets. Arguments that only say "all" (`all`, `todas as pendências`, `every open item`) = no argument.
 # A plan /wh:plan already consolidated (<root>/.impl/<slug>/consolidated, written by plan_state.sh, beside a PLAN.md)
 # counts while every pending file it lists is still an open file of the folder. A file intake that such a plan
@@ -25,6 +29,7 @@ fail() { echo "INTAKE FAILED: $*"; exit 1; }
 [ "${BASH_VERSINFO[0]}" -ge 4 ] || fail "bash 4 or newer needed (this is $BASH_VERSION)"
 usage() { echo "INTAKE FAILED: usage: intake.sh <root> [--dir <folder>] [--no-plan] [<P-NNN | path.md | text>…] | intake.sh <root> [--dir <folder>] --next"; exit 2; }
 is_open() { [ -f "$1" ] && head -n 10 "$1" | grep -qE '^status:[[:space:]]*open[[:space:]]*$'; }
+is_blocked() { head -n 10 "$1" | grep -qE '^blocked:[[:space:]]*[^[:space:]]'; }
 
 [ $# -ge 1 ] || usage
 [ -d "$1" ] || usage
@@ -86,13 +91,15 @@ if [ $# -gt 0 ]; then
   if [ "$all" = 1 ] && [ "$other" = 0 ]; then set --; fi
 fi
 
-found=()
+found=(); blocked=()
 intake='file'
 named=$#
 if [ $# -eq 0 ]; then
   for f in "$dir"/P-*.md; do
-    is_open "$f" && found+=("$f")
+    is_open "$f" || continue
+    if is_blocked "$f"; then blocked+=("$f"); else found+=("$f"); fi
   done
+  [ ${#found[@]} -gt 0 ] || [ ${#blocked[@]} -eq 0 ] || fail "no open pending file in $dir that is not blocked"
   [ ${#found[@]} -gt 0 ] || fail "no open pending file in $dir"
 else
   for tok in "$@"; do
@@ -173,6 +180,9 @@ echo "PENDING_DIR=$dir"
 echo "INTAKE=$intake"
 echo "PENDING=$pending"
 echo "SLUG=$slug"
+if [ ${#blocked[@]} -gt 0 ]; then
+  echo "BLOCKED=$(printf '%s\n' "${blocked[@]}" | LC_ALL=C sort -u | tr '\n' ' ' | sed 's/ $//')"
+fi
 if [ "$intake" = plan ]; then
   echo "UNPLANNED=${unplanned% }"
   echo "OTHER_PLANS=${others% }"

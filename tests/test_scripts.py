@@ -896,6 +896,33 @@ class ScriptsTest(unittest.TestCase):
                                 % (skill, name, uses[0] + 1))
         self.assertGreaterEqual(checked, 3)  # scope.sh, plan_lint.sh, intake.sh at least
 
+    def test_intake_leaves_blocked_files_out_and_lists_them(self):
+        intake = os.path.join(SCRIPTS, 'intake.sh')
+        self.write('pending/P-001-alpha.md', '---\nid: P-001\nstatus: open\n---\n')
+        self.write('pending/P-002-beta.md', '---\nid: P-002\nstatus: open\nblocked: the owner\'s API key\n---\n')
+        self.write('pending/P-003-gamma.md', '---\nid: P-003\nstatus: open\nblocked:\n---\n')  # no text: not blocked
+        pend = os.path.join(os.path.realpath(self.repo), 'pending')
+        alpha, beta, gamma = (os.path.join(pend, n) for n in ('P-001-alpha.md', 'P-002-beta.md', 'P-003-gamma.md'))
+
+        code, out = run(intake, self.tmp, self.repo)
+        self.assertEqual(code, 0, out)
+        lines = out.splitlines()
+        self.assertIn('PENDING=%s %s' % (alpha, gamma), lines)
+        i = lines.index('SLUG=pending-001-003')
+        self.assertEqual(lines[i + 1], 'BLOCKED=' + beta)
+        self.assertEqual(lines[-1], 'INTAKE OK')
+
+        code, out = run(intake, self.tmp, self.repo, 'P-002')
+        self.assertEqual(code, 0, out)
+        self.assertIn('PENDING=%s\n' % beta, out)  # named, taken even when blocked
+        self.assertNotIn('BLOCKED=', out)
+
+        os.remove(alpha)
+        os.remove(gamma)
+        code, out = run(intake, self.tmp, self.repo)
+        self.assertEqual(code, 1, out)
+        self.assertEqual(out, 'INTAKE FAILED: no open pending file in %s that is not blocked\n' % pend)
+
 
 if __name__ == '__main__':
     unittest.main()
