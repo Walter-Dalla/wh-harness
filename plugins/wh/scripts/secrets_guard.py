@@ -8,9 +8,10 @@ Reads the event (`tool_name`, `tool_input`, `cwd`) from stdin. A deny is one JSO
 `{"hookSpecificOutput": {"hookEventName": "PreToolUse", "permissionDecision": "deny",
 "permissionDecisionReason": ...}}`, exit 0; a pass is no output, exit 0. Never `updatedInput`.
 - `Bash`: every simple command (`shell_words.commands`) that is `git [options] commit|push`; repository = the last
-  `-C` directory, else the event's `cwd`. Leading `NAME=value` words are skipped (also after `env`, `command`,
-  `exec`, `nohup`, `time`); `bash -c`, `sh -c` and `eval` are read again on their inner text, as are the command
-  substitutions the shell would run (backquotes and `$( … )`, unquoted or double-quoted; never inside single quotes,
+  `-C` directory, else the event's `cwd`. Leading `NAME=value` words are skipped, as are the wrappers `env`,
+  `sudo`, `timeout` (and its duration), `nice`, `command`, `exec`, `nohup` and `time` with their options; a `cd`
+  earlier in the text is not followed (the repository stays the cwd); `bash -c`, `sh -c` and `eval` are read again
+  on their inner text, as are the command substitutions the shell would run (backquotes and `$( … )`, unquoted or double-quoted; never inside single quotes,
   a comment or a heredoc with a quoted delimiter), at most 3 levels deep. A text the parser cannot read (an
   empty word list for a non-empty text, or the depth limit) that holds `git` and later `commit` or `push` as whole
   words is scanned anyway in the event's `cwd` (a push: `HEAD --not --remotes`, every remote).
@@ -75,7 +76,15 @@ ENV_READ = ('secrets guard: reading {name} would put its secrets in the transcri
             'example file or from the Secrets section of the common profile; WH_ENV_READ=1 turns this check off. '
             'This check sees only the Read tool: a speed bump, not a wall.')
 
-WRAPPERS = {'env', 'command', 'exec', 'nohup', 'time'}
+# Commands that run the rest of their words as a command, with their options that take a separate argument.
+WRAPPERS = {
+    'env': {'-u', '--unset', '-C', '--chdir', '-S', '--split-string'},
+    'sudo': {'-u', '--user', '-g', '--group', '-C', '--close-from', '-D', '--chdir', '-h', '--host', '-p',
+             '--prompt', '-r', '--role', '-t', '--type', '-T', '--command-timeout', '-U', '--other-user'},
+    'timeout': {'-s', '--signal', '-k', '--kill-after'},  # then the duration
+    'nice': {'-n', '--adjustment'},
+    'command': set(), 'exec': {'-a'}, 'nohup': set(), 'time': {'-f', '--format', '-o', '--output'},
+}
 ASSIGN = re.compile(r'[A-Za-z_][A-Za-z0-9_]*=')
 GIT_ARG_OPTIONS = {'-C', '-c', '--git-dir', '--work-tree', '--namespace', '--super-prefix', '--config-env'}
 PUSH_ARG_OPTIONS = {'--repo', '-o', '--push-option', '--receive-pack', '--exec'}
@@ -183,9 +192,14 @@ def _skip_prefix(words):
         if ASSIGN.match(w):
             i += 1
         elif os.path.basename(w) in WRAPPERS:
+            takes_arg = WRAPPERS[os.path.basename(w)]
             i += 1
-            while i < len(words) and words[i].startswith('-') and words[i] != '-':
-                i += 2 if words[i] in ('-u', '--unset', '-C', '--chdir', '-S', '--split-string') else 1
+            while i < len(words) and words[i].startswith('-') and words[i] not in ('-', '--'):
+                i += 2 if words[i] in takes_arg else 1
+            if i < len(words) and words[i] == '--':
+                i += 1
+            if os.path.basename(w) == 'timeout':
+                i += 1  # the duration
         else:
             break
     return words[i:]

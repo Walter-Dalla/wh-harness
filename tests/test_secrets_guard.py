@@ -242,6 +242,20 @@ class GuardBashTest(GuardCase):
                 self.assertEqual(len(self.calls()), 1)
                 self.assertIn('--not', self.calls()[0][-4])
 
+    def test_each_wrapper_is_followed(self):
+        """QA-guard-05 and 07: every wrapper, with options that take an argument, still shows the git call."""
+        for command in ('env -u HOME A=1 git commit -m y', 'sudo -u deploy git commit -m y', 'sudo -E git push',
+                        'timeout 30 git push', 'timeout -k 5 --signal=TERM 30s git push', 'nice git commit -m y',
+                        'nice -n 10 git commit -m y', 'nice -5 git push', 'command git commit -m y',
+                        'exec -a g git commit -m y', 'nohup git push', 'time -p git push',
+                        'sudo -u a timeout 9 nice -n 1 A=b git commit -m y'):
+            with self.subTest(command=command):
+                os.path.exists(self.args_file) and os.remove(self.args_file)
+                self.assertPass(self.bash(command))
+                self.assertEqual(len(self.calls()), 1)
+                self.assertIn(self.calls()[0][1], ('--pre-commit', '--redact'))
+        self.assertIn('--no-verify', self.reason(self.bash('timeout 30 git push --no-verify')))
+
     def test_unreadable_text_falls_back_to_the_raw_text(self):
         proc = self.bash('git commit -m "it\'s', **self.found(leak('r', 'f', 2)))
         self.assertIn('r · f:2', self.reason(proc))
