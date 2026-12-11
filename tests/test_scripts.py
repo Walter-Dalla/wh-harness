@@ -862,7 +862,11 @@ class ScriptsTest(unittest.TestCase):
         self.assertIn('OUTSIDE: docs/guide.md\n', out)  # --classify keeps its format
 
     def test_every_runnable_script_is_executable_in_the_index(self):
-        p = subprocess.run(['git', 'ls-files', '-s', '--', 'plugins/wh/skills'], cwd=ROOT, capture_output=True, text=True)
+        try:
+            p = subprocess.run(['git', 'ls-files', '-s', '--', 'plugins/wh/skills'], cwd=ROOT,
+                               capture_output=True, text=True)
+        except OSError:
+            self.skipTest('git is not installed')
         if p.returncode != 0:
             self.skipTest('the tests do not run inside a git checkout')
         script = re.compile(r'^plugins/wh/skills/[^/]+/scripts/[^/]+\.sh$')
