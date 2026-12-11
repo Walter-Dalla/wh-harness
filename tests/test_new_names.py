@@ -144,6 +144,42 @@ class NewNamesTest(unittest.TestCase):
             'core/lib.rs:1 parse_line', 'core/lib.rs:2 Token', 'core/lib.rs:3 cursor',
             'App/Order.cs:1 Order'])
 
+    def listed(self, files, rel):
+        """The output lines of new_names.py on a diff that adds `files` ({path: [line, ...]})."""
+        text = ''
+        for path, body in files.items():
+            text += '--- /dev/null\n+++ b/%s\n@@ -0,0 +1,%d @@\n' % (path, len(body)) + ''.join('+%s\n' % b for b in body)
+        code, lines = self.run_script(self.write(rel, text), '—')
+        self.assertEqual(code, 0, lines)
+        return lines
+
+    def test_typed_members_and_dataclass_fields_are_declared(self):
+        negatives = ['  return err', '  foo(a, b);', '  throw new Error(x);']
+        files = {
+            'web/shop.ts': ['class Shop {', '  fooName: string;', '  private barCount?: number;',
+                            '  readonly bazList!: T[];', '  quxRun(a: number): void {', '  if (a) {', '  switch (a) {']
+            + negatives,
+            'web/view.tsx': ['  viewTitle: string;'],
+            'app/Shop.java': ['  private String fooField;', '  public List<Item> itemList;', '  public void barMethod() {',
+                              '  assert check(a);'] + negatives,
+            'app/Shop.cs': ['  public int ItemCount { get; set; }', '  private Dictionary<string, int> priceMap = new();',
+                            '  public async Task<int> LoadAll(int x)', '  await Task.Run(x);'] + negatives,
+            'app/Shop.kt': ['  private String kotlinField;', '  val kotlinValue: Int = 0', '  fun kotlinFun() {'],
+            'srv/shop.go': ['type Shop struct {', '\tFieldName string', '\tItemList []Item `json:"items"`',
+                            '\tPtrMap map[string]*Item', '\tgoto done', '\tdefer close(ch)'] + negatives,
+            'src/shop.py': ['@dataclass', 'class Basket:', '    owner_name: str', '    item_list: list[int]',
+                            '    maybe_total: int | None', '    except: pass', 'top_level: str'] + negatives,
+        }
+        self.assertEqual(self.listed(files, 'typed.diff'), [
+            'NO GLOSSARY: 22 new names',
+            'web/shop.ts:1 Shop', 'web/shop.ts:2 fooName', 'web/shop.ts:3 barCount', 'web/shop.ts:4 bazList',
+            'web/shop.ts:5 quxRun', 'web/view.tsx:1 viewTitle',
+            'app/Shop.java:1 fooField', 'app/Shop.java:2 itemList', 'app/Shop.java:3 barMethod',
+            'app/Shop.cs:1 ItemCount', 'app/Shop.cs:2 priceMap', 'app/Shop.cs:3 LoadAll',
+            'app/Shop.kt:1 kotlinField', 'app/Shop.kt:2 kotlinValue', 'app/Shop.kt:3 kotlinFun',
+            'srv/shop.go:2 FieldName', 'srv/shop.go:3 ItemList', 'srv/shop.go:4 PtrMap',
+            'src/shop.py:2 Basket', 'src/shop.py:3 owner_name', 'src/shop.py:4 item_list', 'src/shop.py:5 maybe_total'])
+
     def test_markdown_and_lockfiles_are_skipped(self):
         parts = []
         for path in ('docs/guide.md', 'package-lock.json', 'web/yarn.lock', 'pnpm-lock.yaml', 'poetry.lock',

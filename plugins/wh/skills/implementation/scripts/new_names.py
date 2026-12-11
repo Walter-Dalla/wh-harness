@@ -8,7 +8,12 @@ removed and no context line of the whole diff; first occurrence only, with the `
 new-file line number. Declarations read: `def`/`class`/`fn`/`func` (also `func (r T) X`)/`function`/`const`/`let`
 (`let mut`)/`var`/`interface`/`type`/`enum`/`struct`/`trait`/`record` followed by the name, after optional modifiers
 (`export`, `public`, `pub`, `static`, `async`…); `X =`, `X: T =`, `self.X =`, `this.X =` and shell `X=` (also after
-`local`/`export`/`readonly`/`declare`) at line start; shell `X() {`. Calls, keywords, builtins, parameters and words
+`local`/`export`/`readonly`/`declare`) at line start; shell `X() {`. Last, by the file's extension, a member declared
+by its type: `.ts`/`.tsx` `x: T;` (`private`, `readonly`, `?`/`!` allowed) and a method `x(a: T): R {`;
+`.java`/`.cs`/`.kt` `T x;` (`= value` allowed) and `T x(…) {` after optional modifiers, `.cs` `T X { get…`, `.kt`
+`val x`/`fun x`; `.go` an indented line of exactly a name and a type, maybe a backquoted tag; `.py` an indented
+annotation with no value (`x: T`); never on a line whose first word is a statement keyword (`STATEMENT`), so a call
+`f(a);`, `return err` or `throw new E(x);` is not one. Calls, keywords, builtins, parameters and words
 inside strings are never names. Comment lines
 (`#`, `//`, `/*`, `*`), trailing `#`/`//` comments and triple-quoted text are not read for new names; `.md` files
 and lockfiles (package-lock.json, yarn.lock, pnpm-lock.yaml, poetry.lock, Cargo.lock, go.sum) are skipped. `--range` runs
@@ -43,6 +48,31 @@ ASSIGN_DECL = re.compile(r'^\s*(?:(?:export|local|readonly|declare(?:\s+-\w+)?)\
                          r'([A-Za-z_]\w*)(\s*)(?::\s*[^=]+?)?(\s*)(?<![-+*/%&|^<>!])=(?!=)')
 SHELL_FUNC = re.compile(r'^\s*([A-Za-z_]\w*)\s*\(\)\s*\{')
 NOT_A_NAME = {'else', 'try', 'finally', 'lambda', 'return', 'elif', 'while', 'for', 'if'}
+# Typed members, tried last and by extension: a line whose first word is a statement keyword is never one.
+STATEMENT = NOT_A_NAME | {'throw', 'new', 'await', 'yield', 'case', 'default', 'package', 'import', 'using', 'go',
+                          'defer', 'switch', 'catch', 'except', 'do', 'break', 'continue', 'goto', 'assert', 'delete',
+                          'lock', 'pass', 'raise', 'del', 'constructor'}
+FIRST_WORD = re.compile(r'\s*([A-Za-z_]\w*)')
+TS_MODS = r'(?:(?:public|private|protected|readonly|static|declare|abstract|override|async|accessor)\s+)*'
+TS_FIELD = re.compile(r'^\s*' + TS_MODS + r'([A-Za-z_$][\w$]*)[?!]?\s*:\s*(?:[^;=]|=>)+;\s*$')
+TS_METHOD = re.compile(r'^\s*' + TS_MODS + r'(?:[gs]et\s+)?\*?([A-Za-z_$][\w$]*)\s*(?:<[^()]*>)?\s*\([^()]*\)\s*'
+                       r'(?::\s*[^{;=()]+)?\{\s*$')
+JVM_MODS = (r'(?:(?:public|private|protected|internal|static|readonly|final|abstract|sealed|virtual|override|const|'
+            r'volatile|transient|synchronized|unsafe|extern|new|partial|async|open|lateinit)\s+)*')
+JVM_TYPE = r'[A-Za-z_][\w.]*(?:<[^;=(){}]*>)?(?:\[[\d,\s]*\])*\??'
+JVM_FIELD = re.compile(r'^\s*' + JVM_MODS + JVM_TYPE + r'\s+([A-Za-z_]\w*)\s*(?:=[^=;][^;]*)?;\s*$')
+JVM_METHOD = re.compile(r'^\s*' + JVM_MODS + r'(?:<[^()]*>\s+)?' + JVM_TYPE + r'\s+([A-Za-z_]\w*)\s*\([^()]*\)\s*'
+                        r'(?:throws\s+[\w.,\s]+)?[{;]?\s*$')
+CS_PROPERTY = re.compile(r'^\s*' + JVM_MODS + JVM_TYPE + r'\s+([A-Za-z_]\w*)\s*\{\s*(?:get|set|init)\b')
+KT_DECL = re.compile(r'^\s*' + JVM_MODS + r'(?:val|fun)\s+(?:<[^>]*>\s*)?([A-Za-z_]\w*)')
+GO_FIELD = re.compile(r'^\s+([A-Za-z_]\w*)\s+(?:\*|\[\d*\]|map\[[^\]]*\])*[A-Za-z_][\w.]*\s*(?:`[^`]*`)?\s*$')
+PY_TYPE = r'[A-Za-z_][\w.]*(?:\[[^=]*\])?'
+PY_FIELD = re.compile(r'^\s+([A-Za-z_]\w*)\s*:\s*' + PY_TYPE + r'(?:\s*\|\s*' + PY_TYPE + r')*\s*$')
+TYPED_MEMBERS = {
+    '.ts': (TS_FIELD, TS_METHOD), '.tsx': (TS_FIELD, TS_METHOD),
+    '.java': (JVM_FIELD, JVM_METHOD), '.cs': (JVM_FIELD, JVM_METHOD, CS_PROPERTY),
+    '.kt': (KT_DECL, JVM_FIELD, JVM_METHOD), '.go': (GO_FIELD,), '.py': (PY_FIELD,),
+}
 LIMIT = 200
 NO_GLOSSARY = ('—', '-')
 
@@ -96,18 +126,35 @@ def code_part(body, quote):
         quote, pos = m.group(0), m.end()
 
 
-def declared(code):
-    """Names declared on one line of code (see the module rule); a keyword argument on a continuation line is not."""
+def typed_member(code, path):
+    """The member a line of the file at `path` declares by its type (TYPED_MEMBERS, by extension), or None."""
+    first = FIRST_WORD.match(code)
+    if first and first.group(1) in STATEMENT:
+        return None
+    for rule in TYPED_MEMBERS.get(os.path.splitext(path)[1], ()):
+        m = rule.match(code)
+        if m:
+            return m.group(1)
+    return None
+
+
+def declared(code, path=''):
+    """Names declared on one line of code of the file at `path` (see the module rule); a keyword argument on a
+    continuation line is not."""
     m = KEYWORD_DECL.match(code) or SHELL_FUNC.match(code)
     if m:
         names = [m.group(1)]
     else:
         m = ASSIGN_DECL.match(code)
-        if not m or m.group(1) in NOT_A_NAME:
-            return []
-        if not m.group(2) and not m.group(3) and code.rstrip().endswith((',', ')')):
-            return []
-        names = [m.group(1)]
+        if m:
+            if m.group(1) in NOT_A_NAME:
+                return []
+            if not m.group(2) and not m.group(3) and code.rstrip().endswith((',', ')')):
+                return []
+            names = [m.group(1)]
+        else:
+            member = typed_member(code, path)
+            names = [member] if member else []
     return [n for n in names if IDENT.fullmatch(n)]
 
 
@@ -135,7 +182,7 @@ def new_names(diff):
                 continue
             if tag == '+':
                 code, quote = code_part(body, quote)
-                for name in declared(code):
+                for name in declared(code, path):
                     if name not in seen:
                         seen.add(name)
                         added.append((path, line_no, name))
