@@ -2,7 +2,7 @@
 
 First end-to-end run of `/wh:implementation` (plugin `wh` 0.3.1, uncommitted working tree, Claude Code 2.1.312) on a minimal repo: Python CLI calculator + `unittest`. Two headless runs (`claude -p … --output-format stream-json --verbose --permission-mode bypassPermissions --dangerously-skip-permissions`), no owner present, remote `origin` = local bare repo (`gh pr create` does not apply, on purpose). Orchestrator model: `fable` (owner's settings); subagents: `opus`/`sonnet` as the skill prescribes.
 
-Raw logs (outside git): `/home/walter/calc-harness-logs/run-{1,2}/` — `session.jsonl` (orchestrator stream, includes the subagents' tool calls), `events.jsonl` (Pre/PostToolUse, SubagentStart/Stop, Stop, SessionStart hooks in every agent), `impl-snapshot/` (copy of `.impl/<slug>/` at every event, survives cleanup), `git/`, `repo-final.tgz`, `analysis.txt` (output of `analyze.py`). Target repo: `/home/walter/calc-harness-test` (branches `impl/calc-base` in `main`, `impl/pow-sqrt` open).
+Raw logs (outside git): `<home>/calc-harness-logs/run-{1,2}/` — `session.jsonl` (orchestrator stream, includes the subagents' tool calls), `events.jsonl` (Pre/PostToolUse, SubagentStart/Stop, Stop, SessionStart hooks in every agent), `impl-snapshot/` (copy of `.impl/<slug>/` at every event, survives cleanup), `git/`, `repo-final.tgz`, `analysis.txt` (output of `analyze.py`). Target repo: `<home>/calc-harness-test` (branches `impl/calc-base` in `main`, `impl/pow-sqrt` open).
 
 | Run | Request | Profile | Result | Time | Cost | Commits | Tests | Subagents |
 |---|---|---|---|---|---|---|---|---|
@@ -64,4 +64,4 @@ Not observed: large task (`impl-dev` lanes, `BOARD.md`, `progress/`, `scope.sh`,
 1. G1, G2, G3 in the skill and the agents; bump `version` in `plugin.json`, adjust the MANUAL.
 2. G5, G9 (one line each) and strict `test_refs.py`.
 3. Repeat the test drive with a large task (e.g. calculator with an expression parser + file history + CLI, to force 2–3 lanes and a contract with a consumer) and with real GitHub to close the PR.
-4. Reuse `/home/walter/calc-harness-logs/{log_event.py,run.sh,analyze.py}` as the harness's `examples/testdrive/`, if worth keeping.
+4. Reuse `<home>/calc-harness-logs/{log_event.py,run.sh,analyze.py}` as the harness's `examples/testdrive/`, if worth keeping.

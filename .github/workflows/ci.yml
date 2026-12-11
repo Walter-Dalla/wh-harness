@@ -36,4 +36,4 @@ jobs:
             head -5 "$f" | grep -q '^name:' && head -8 "$f" | grep -q '^description:' || { echo "bad frontmatter: $f"; exit 1; }
           done
       - name: No personal paths
-        run: "! grep -rnIE --exclude-dir=__pycache__ '/home/[a-z]+|C:\\\\Users' plugins examples tests"
+        run: "! grep -rnIE --exclude-dir=__pycache__ '/home/[a-z]+|C:\\\\Users' plugins examples tests docs site"
