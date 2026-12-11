@@ -20,7 +20,7 @@ Acceptance of an item = an area test that only goes green with the item done; fo
 `shellcheck -S warning plugins/wh/skills/*/scripts/*.sh` (per item touching a `.sh`, and final QA) [ci: ci.yml]
 `python3 -m json.tool plugins/wh/.claude-plugin/plugin.json > /dev/null` (per item touching a manifest) [ci: ci.yml]
 `claude plugin validate ./plugins/wh --strict` (final QA) [ci: ci.yml]
-`! grep -rnIE --exclude-dir=__pycache__ '/home/[a-z]+|C:\\Users' plugins examples tests docs site` (final QA: no personal paths) [ci: ci.yml]
+`! grep -rnIE --exclude-dir=__pycache__ '/home/[a-z]+|C:\\Users' plugins examples tests docs site` (per item touching a test or a doc, over the whole tree, and final QA: no personal paths) [ci: ci.yml]
 
 ## Disposable service
 — [owner]
@@ -54,6 +54,6 @@ Any Bash argument naming a path with `git` in it (e.g. `.gitignore`) is refused:
 `board.sh` text with `<`, `>`, `->`, backticks or `|` is refused: describe formats in words [retro: wiring, check]
 The suite runs from the worktree root (`profile_run.sh suite <worktree>`, or `cd <worktree>` then the suite); `discover -s <absolute path>` fails "Start directory is not importable" [retro: runners, wiring, inventory, qa-final]
 No shell variables in paths (`W=…; sed $W/…`) and no `;`/`for` chains: one simple command per call [retro: wiring, qa-final]
-`git reset --hard <hash>` is refused by the auto-mode classifier, even when HEAD differs: check `git log --oneline -1` first and, when it differs, `git switch --detach <hash>` in the clean worktree; `cleanup_worktrees.sh` keeps a detached worktree, so the orchestrator removes that one with `git worktree remove` [retro: qa-final, orchestrator]
+`git reset --hard <hash>` may be refused by the auto-mode classifier, even when HEAD differs (refused in the 2026-11 runs; it passed in its own call in 6 lanes of the 2026-12-11 run): check `git log --oneline -1` first and, when it differs, `git switch --detach <hash>` in the clean worktree; `cleanup_worktrees.sh` keeps a detached worktree, so the orchestrator removes that one with `git worktree remove` [retro: qa-final, orchestrator]
 `git init` of a fixture repository outside the worktree and a heredoc that writes a script are refused: a fixture or timing script is saved with `Write` and run with `bash` [retro: qa-final]
 `git -C <clone root>` from an agent worktree is refused, even for a read: a fact about the clone comes in the prompt or from the orchestrator [retro: qa-final]
