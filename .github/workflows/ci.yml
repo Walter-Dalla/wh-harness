@@ -3,9 +3,14 @@ on:
   push:
     branches: [main]
   pull_request:
+permissions:
+  contents: read
 jobs:
   test:
     runs-on: ubuntu-latest
+    env:
+      # Bumped by hand, with the plugin version, when the validator is expected to change.
+      CLAUDE_CODE_VERSION: "2.1.341"
     strategy:
       matrix:
         python: ["3.11", "3.13"]
@@ -27,7 +32,7 @@ jobs:
           python -m json.tool plugins/wh/hooks/hooks.json > /dev/null
       - name: Plugin and marketplace pass claude plugin validate
         run: |
-          npm install -g @anthropic-ai/claude-code
+          npm install -g @anthropic-ai/claude-code@${CLAUDE_CODE_VERSION}
           claude plugin validate ./plugins/wh --strict
           claude plugin validate . --strict
       - name: Every skill has frontmatter name and description
