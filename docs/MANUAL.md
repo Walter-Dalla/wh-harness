@@ -88,7 +88,7 @@ Evite "vitrine": o termo é Balcão (`Counter`)
 Termos: Balcão = `Counter` · Porção = portion (`Portions`)
 Ler: docs/features/balcoes.md (Balcões e pratos preferidos) · docs/features/cozinha.md (Cozinha e cardápio)
 Interage com: tudo-pronto, fregueses, despensa, clientes, reputacao, decorar
-Símbolos: CounterService KittyCaffeeBackend/Src/Services/CounterService.cs:48 · Counter …/Counter.cs:3
+Símbolos: CounterService Backend/Src/Services/CounterService.cs:48 · Counter …/Counter.cs:3
 ```
 
 The output has pointers only and a `max_chars` cap. The model decides what to open. A prompt with no domain term injects nothing.
@@ -145,7 +145,7 @@ The output has pointers only and a `max_chars` cap. The model decides what to op
 
 - **Cache signature:** SHA-1 of the graph version, the script's mtime, and mtime and size of `context.json`, the glossary, each feature and `codegraph.db`. Any change rebuilds the graph on the next prompt.
 - **Writing:** atomic (`.tmp` file followed by `os.replace`), safe with several sessions at once.
-- **Times measured on KittyCaffee** (29 features, 240 terms, 334 symbols, ~1060 keys): rebuild ~0.18 s; query with a warm cache ~30 ms.
+- **Times measured on a real project** (29 features, 240 terms, 334 symbols, ~1060 keys): rebuild ~0.18 s; query with a warm cache ~30 ms.
 - **Context cost:** about 300 to 900 characters per prompt with a hit and zero without one.
 
 ---
