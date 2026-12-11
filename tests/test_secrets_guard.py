@@ -391,6 +391,11 @@ class GuardBashTest(GuardCase):
                 self.assertIn('--no-verify skips the checks', self.reason(self.bash(command)))
         self.assertEqual(self.calls(), [])
 
+    def test_a_here_string_opens_no_heredoc(self):
+        self.assertIn('--no-verify skips the checks',
+                      self.reason(self.bash('cat <<< "(" ; echo "$(git commit -n -m x)"')))
+        self.assertEqual(self.calls(), [])
+
 
 class GuardFilesTest(GuardCase):
     def setUp(self):

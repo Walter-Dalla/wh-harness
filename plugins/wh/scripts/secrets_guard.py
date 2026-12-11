@@ -354,7 +354,9 @@ def _substitutions(text):
         elif not double and c == '#' and (i == 0 or text[i - 1] in ' \t\n;&|()'):
             end = text.find('\n', i)
             i = n if end < 0 else end
-        elif not double and text.startswith('<<', i) and not text.startswith('<<<', i):
+        elif not double and text.startswith('<<<', i):
+            i += 3  # a here-string, one token: its second `<` opens no heredoc
+        elif not double and text.startswith('<<', i):
             m = HEREDOC.match(text, i)
             i = m.end() if m else i + 2
             if m and m.group(4) is None:  # quoted delimiter: skip the body up to its closing line
