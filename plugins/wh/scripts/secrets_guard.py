@@ -9,14 +9,18 @@ Reads the event (`tool_name`, `tool_input`, `cwd`) from stdin. A deny is one JSO
 "permissionDecisionReason": ...}}`, exit 0; a pass is no output, exit 0. Never `updatedInput`.
 - `Bash`: every simple command (`shell_words.commands`) that is `git [options] commit|push`; repository = the last
   `-C` directory, else the event's `cwd`. Leading `NAME=value` words are skipped, as are the wrappers `env`,
-  `sudo`, `timeout` (and its duration), `nice`, `command`, `exec`, `nohup` and `time` with their options; a `cd`
-  earlier in the text is not followed (the repository stays the cwd); `bash -c`, `sh -c` and `eval` are read again
-  on their inner text, as are the command substitutions the shell would run (backquotes and `$( … )`, unquoted or
-  double-quoted; never inside single quotes, a comment or a heredoc with a quoted delimiter), at most 3 levels
-  deep. A text the parser cannot read (an empty word list for a non-empty text, or the depth limit) that holds `git`
-  and later `commit` or `push` as whole
-  words is scanned anyway in the event's `cwd` (a push: `HEAD --not --remotes`, every remote).
-  `--no-verify` (and `-n` on `commit`) is denied, as is a `-c core.hooksPath=…` before the subcommand. `commit`
+  `sudo`, `timeout` (and its duration), `nice`, `command`, `exec`, `nohup` and `time` with their options, the
+  reserved words `if`, `then`, `elif`, `else`, `do`, `while`, `until`, `!` and `{`, and `function` with its name; a
+  `cd` earlier in the text is not followed (the repository stays the cwd); `bash -c`, `sh -c` and `eval` are read
+  again on their inner text (the `bash` options that take an argument, `--rcfile`, `--init-file`, `-o`, `-O`, are
+  stepped over before `-c`), as are the command substitutions the shell would run (backquotes and `$( … )`, unquoted
+  or double-quoted, and the process substitutions `<( … )` and `>( … )`; never inside single quotes, a comment or a
+  heredoc with a quoted delimiter; a `)` inside quotes or a heredoc body does not close one), at most 3 levels deep.
+  A text the parser cannot read (an empty word list for a non-empty text, or the depth limit) that holds `git` and
+  later `commit` or `push` as whole words is scanned anyway in the event's `cwd` (a push: `HEAD --not --remotes`,
+  every remote). `--no-verify` and its abbreviations from `--no-v` on (and `-n` on `commit`, also inside a cluster
+  of short options, which `-u` and `-S` end with their attached value: `-uno` holds no `-n`) are denied, as is a
+  `-c core.hooksPath=…` before the subcommand. `commit`
   scans what is staged when the hook runs (`gitleaks git --pre-commit --staged`): `commit -a` or
   `commit <paths>` stage at commit time and are not seen here; the push scan catches them. `push` scans the commits
   on no ref of the remote (`--log-opts="<ref> --not
