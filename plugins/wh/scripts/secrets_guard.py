@@ -9,14 +9,18 @@ Reads the event (`tool_name`, `tool_input`, `cwd`) from stdin. A deny is one JSO
 "permissionDecisionReason": ...}}`, exit 0; a pass is no output, exit 0. Never `updatedInput`.
 - `Bash`: every simple command (`shell_words.commands`) that is `git [options] commit|push`; repository = the last
   `-C` directory, else the event's `cwd`. Leading `NAME=value` words are skipped, as are the wrappers `env`,
-  `sudo`, `timeout` (and its duration), `nice`, `command`, `exec`, `nohup` and `time` with their options; a `cd`
-  earlier in the text is not followed (the repository stays the cwd); `bash -c`, `sh -c` and `eval` are read again
-  on their inner text, as are the command substitutions the shell would run (backquotes and `$( … )`, unquoted or
-  double-quoted; never inside single quotes, a comment or a heredoc with a quoted delimiter), at most 3 levels
-  deep. A text the parser cannot read (an empty word list for a non-empty text, or the depth limit) that holds `git`
-  and later `commit` or `push` as whole
-  words is scanned anyway in the event's `cwd` (a push: `HEAD --not --remotes`, every remote).
-  `--no-verify` (and `-n` on `commit`) is denied, as is a `-c core.hooksPath=…` before the subcommand. `commit`
+  `sudo`, `timeout` (and its duration), `nice`, `command`, `exec`, `nohup` and `time` with their options, the
+  reserved words `if`, `then`, `elif`, `else`, `do`, `while`, `until`, `!` and `{`, and `function` with its name; a
+  `cd` earlier in the text is not followed (the repository stays the cwd); `bash -c`, `sh -c` and `eval` are read
+  again on their inner text (the `bash` options that take an argument, `--rcfile`, `--init-file`, `-o`, `-O`, are
+  stepped over before `-c`), as are the command substitutions the shell would run (backquotes and `$( … )`, unquoted
+  or double-quoted, and the process substitutions `<( … )` and `>( … )`; never inside single quotes, a comment or a
+  heredoc with a quoted delimiter; a `)` inside quotes or a heredoc body does not close one), at most 3 levels deep.
+  A text the parser cannot read (an empty word list for a non-empty text, or the depth limit) that holds `git` and
+  later `commit` or `push` as whole words is scanned anyway in the event's `cwd` (a push: `HEAD --not --remotes`,
+  every remote). `--no-verify` and its abbreviations from `--no-v` on (and `-n` on `commit`, also inside a cluster
+  of short options, which `-u` and `-S` end with their attached value: `-uno` holds no `-n`) are denied, as is a
+  `-c core.hooksPath=…` before the subcommand. `commit`
   scans what is staged when the hook runs (`gitleaks git --pre-commit --staged`): `commit -a` or
   `commit <paths>` stage at commit time and are not seen here; the push scan catches them. `push` scans the commits
   on no ref of the remote (`--log-opts="<ref> --not
@@ -92,10 +96,14 @@ WRAPPERS = {
     'command': set(), 'exec': {'-a'}, 'nohup': set(), 'time': {'-f', '--format', '-o', '--output'},
 }
 ASSIGN = re.compile(r'[A-Za-z_][A-Za-z0-9_]*=')
+RESERVED = {'if', 'then', 'elif', 'else', 'do', 'while', 'until', '!', '{'}  # words before a command, skipped
+SHELL_ARG_OPTIONS = {'--rcfile', '--init-file'}  # long options of `bash` whose argument follows them
 GIT_ARG_OPTIONS = {'-C', '-c', '--git-dir', '--work-tree', '--namespace', '--super-prefix', '--config-env'}
 PUSH_ARG_OPTIONS = {'--repo', '-o', '--push-option', '--receive-pack', '--exec'}
-COMMIT_ARG_LETTERS = 'mFcCt'  # short options of `git commit` whose argument follows them
+COMMIT_ARG_LETTERS = 'mFcCtU'  # short options of `git commit` whose argument follows them
+COMMIT_VALUE_LETTERS = 'uS'  # short options of `git commit` that take only an attached value (`-uno`, `-S<key>`)
 RAW_GIT = re.compile(r'\bgit\b')
+NO_VERIFY_WORD = re.compile(r'(?<![\w-])--no-v[a-z]*')  # `--no-verify` or a word that may abbreviate it
 
 _VALUE = r'''("[^"]*"|'[^']*'|<[^>\n]*>|\{\{.*?\}\}|\$\{[^}]*\}|[^\s;,'"&)\]}]*)'''
 # Groups: the name, the separator, the value. The name stands alone (`db_password` yes, `OLDPWD` no).
@@ -192,12 +200,15 @@ def git(repo, *args):
 # ---------- Bash: finding git commit and push ----------
 
 def _skip_prefix(words):
-    """Drops leading `NAME=value` words and the wrappers that run the rest (`env` with its options)."""
+    """Drops leading `NAME=value` words, reserved words (`if`, `do`, `!`, `{`…; `function` with its name) and the
+    wrappers that run the rest (`env` with its options)."""
     i = 0
     while i < len(words):
         w = words[i]
-        if ASSIGN.match(w):
+        if ASSIGN.match(w) or w in RESERVED:
             i += 1
+        elif w == 'function':
+            i += 2
         elif os.path.basename(w) in WRAPPERS:
             takes_arg = WRAPPERS[os.path.basename(w)]
             i += 1
@@ -213,16 +224,19 @@ def _skip_prefix(words):
 
 
 def _shell_inner(words):
-    """The inner text of `bash -c <word>` / `sh -c <word>` (other options before it, `-o <name>` too), or None."""
+    """The inner text of `bash -c <word>` / `sh -c <word>` (other options before it, `-o <name>`, `-O <shopt>` and
+    `--rcfile <file>` too), or None."""
     i, has_c = 1, False
     while i < len(words) and words[i][:1] in '-+' and words[i] not in ('--', '-', '+'):
         w = words[i]
         i += 1
         if w.startswith('--'):
+            if w in SHELL_ARG_OPTIONS:
+                i += 1
             continue
         has_c = has_c or 'c' in w[1:]
-        if w.endswith('o'):
-            i += 1  # `-o <name>`, `-euo <name>`
+        if w[-1] in 'oO':
+            i += 1  # `-o <name>`, `-euo <name>`, `-O <shopt>`
     return words[i] if has_c and i < len(words) else None
 
 
@@ -255,10 +269,54 @@ def _git_call(words, cwd):
 HEREDOC = re.compile(r'<<(-?)\s*(?:\'([^\'\n]*)\'|"([^"\n]*)"|([^\s;&|<>()]+))')
 
 
+def _heredoc_end(text, m):
+    """The index after the body of the heredoc `m` (a `HEREDOC` match), past its delimiter line; `len(text)` when no
+    newline follows the match or the body never closes. `<<-` accepts leading tabs before the delimiter."""
+    delimiter = next(g for g in m.group(2, 3, 4) if g is not None)
+    tabs, n = m.group(1) == '-', len(text)
+    start = text.find('\n', m.end())
+    if start < 0:
+        return n
+    offset = start + 1
+    for line in text[start + 1:].split('\n'):
+        offset += len(line) + 1
+        if (line.lstrip('\t') if tabs else line) == delimiter:
+            return min(offset, n)
+    return n
+
+
+def _closing(text, j):
+    """(index after the `)` that closes a substitution whose body starts at `j`, True), or (len(text), False).
+    Parentheses inside quotes or inside a heredoc body do not count."""
+    n, level, double = len(text), 1, False
+    while j < n:
+        c = text[j]
+        if c == '\\':
+            j += 2
+        elif c == '"':
+            double = not double
+            j += 1
+        elif double:
+            j = _closing(text, j + 2)[0] if text.startswith('$(', j) else j + 1
+        elif c == "'":
+            end = text.find("'", j + 1)
+            j = n if end < 0 else end + 1
+        elif text.startswith('<<', j) and not text.startswith('<<<', j):
+            m = HEREDOC.match(text, j)
+            j = _heredoc_end(text, m) if m else j + 2
+        else:
+            level += {'(': 1, ')': -1}.get(c, 0)
+            j += 1
+            if not level:
+                return j, True
+    return n, False
+
+
 def _substitutions(text):
     """The command substitutions the shell would run in `text`: the text between backquotes and inside `$( … )`,
-    unquoted or inside double quotes. Single quotes, a comment and the body of a heredoc with a quoted delimiter
-    are literal text: never read again (a commit message may quote a git command)."""
+    unquoted or inside double quotes, and inside an unquoted `<( … )` or `>( … )`. Single quotes, a comment and the
+    body of a heredoc with a quoted delimiter are literal text: never read again (a commit message may quote a git
+    command)."""
     out, i, n, double = [], 0, len(text), False
     while i < n:
         c = text[i]
@@ -274,12 +332,10 @@ def _substitutions(text):
             end = text.find('`', i + 1)
             out.append(text[i + 1:] if end < 0 else text[i + 1:end])
             i = n if end < 0 else end + 1
-        elif text.startswith('$(', i) and not text.startswith('$((', i):
-            level, j = 1, i + 2
-            while j < n and level:
-                level += {'(': 1, ')': -1}.get(text[j], 0)
-                j += 1
-            out.append(text[i + 2:j - 1 if not level else j])
+        elif (text.startswith('$(', i) and not text.startswith('$((', i)) or (
+                not double and c in '<>' and text.startswith('(', i + 1)):  # `<( … )`, `>( … )`
+            j, closed = _closing(text, i + 2)
+            out.append(text[i + 2:j - 1 if closed else j])
             i = j
         elif not double and c == '#' and (i == 0 or text[i - 1] in ' \t\n;&|()'):
             end = text.find('\n', i)
@@ -288,15 +344,7 @@ def _substitutions(text):
             m = HEREDOC.match(text, i)
             i = m.end() if m else i + 2
             if m and m.group(4) is None:  # quoted delimiter: skip the body up to its closing line
-                delimiter, tabs = m.group(2) if m.group(2) is not None else m.group(3), m.group(1) == '-'
-                start = text.find('\n', i)
-                lines = text[start + 1:].split('\n') if start >= 0 else []
-                offset = start + 1
-                for line in lines:
-                    offset += len(line) + 1
-                    if (line.lstrip('\t') if tabs else line) == delimiter:
-                        break
-                i = n if start < 0 else min(offset, n)
+                i = _heredoc_end(text, m)
         else:
             i += 1
     return out
@@ -330,20 +378,28 @@ def find_calls(text, cwd, depth, calls, unknown):
                 calls.append(call)
 
 
+def _no_verify(word):
+    """`word` is `--no-verify` or an abbreviation of it git may take, from `--no-v` on."""
+    return len(word) >= len('--no-v') and '--no-verify'.startswith(word)
+
+
 def skips_checks(sub, rest):
-    """`--no-verify` on commit or push; `-n` (also inside a short-option cluster) on commit only."""
+    """`--no-verify` (or an abbreviation) on commit or push; `-n` (also inside a short-option cluster) on commit
+    only."""
     i = 0
     while i < len(rest):
         w = rest[i]
         i += 1
         if w == '--':
             break
-        if w == '--no-verify':
+        if _no_verify(w):
             return True
         if sub == 'commit' and w.startswith('-') and not w.startswith('--'):
             for k, letter in enumerate(w[1:]):
                 if letter == 'n':
                     return True
+                if letter in COMMIT_VALUE_LETTERS:
+                    break  # the rest of the cluster is its value; the next word is read on its own
                 if letter in COMMIT_ARG_LETTERS:
                     if k == len(w) - 2:
                         i += 1  # the argument is the next word
@@ -396,7 +452,7 @@ def scan_bash(command, cwd, deadline):
         subs = [s for s in ('commit', 'push') if re.search(r'\b%s\b' % s, later)]
         if not subs:
             continue
-        if '--no-verify' in text:
+        if any(_no_verify(w) for w in NO_VERIFY_WORD.findall(text)):
             return NO_VERIFY
         if re.search(r'(?i)-c\s*core\.hookspath', text):
             return HOOKS_PATH

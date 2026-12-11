@@ -332,6 +332,56 @@ class GuardBashTest(GuardCase):
         self.assertPass(self.bash('git add . && git commit -m a && git push origin main'))
         self.assertEqual(len(self.calls()), 2)
 
+    def test_a_heredoc_body_inside_a_substitution_does_not_close_it(self):
+        """A `)` in a commit message written through a heredoc does not end the `$( … )` around it."""
+        body = 'fix (a) thing :) and `git commit --no-verify`\nEOF\n)"'
+        msg = 'git commit -m "$(cat <<\'EOF\'\n' + body
+        self.assertPass(self.bash(msg))
+        self.assertEqual(len(self.calls()), 1)
+        for command in (msg + ' --no-verify', msg + '\ngit push --no-verify', 'git commit -m "$(cat <<EOF\n' + body,
+                        'echo "$(echo ")" ; git push --no-verify)"'):
+            with self.subTest(command=command):
+                self.assertIn('--no-verify', self.reason(self.bash(command)))
+
+    def test_reserved_words_process_substitutions_and_shell_options_are_followed(self):
+        for command in ('if true; then git push --no-verify; fi', 'if git commit --no-verify -m x; then :; fi',
+                        'while ! git push --no-verify; do sleep 1; done', 'until git push --no-verify; do :; done',
+                        'for x in a; do git push --no-verify; done', '{ git push --no-verify; }',
+                        '! git push --no-verify',
+                        'if x; then :; elif git push --no-verify; then :; else git commit -n -m x; fi',
+                        'function f { git push --no-verify; }; f', 'diff <(git push --no-verify) x',
+                        'tee >(git push --no-verify)', 'bash --rcfile x -c "git push --no-verify"',
+                        'bash --init-file x -c "git push --no-verify"', 'bash -O extglob -c "git push --no-verify"',
+                        'bash --norc -c "git push --no-verify"', 'bash -euo pipefail -c "git push --no-verify"'):
+            with self.subTest(command=command):
+                self.assertIn('--no-verify', self.reason(self.bash(command)))
+        self.assertEqual(self.calls(), [])
+        self.assertPass(self.bash('if true; then git commit -m x; fi'))
+        self.assertEqual(len(self.calls()), 1)
+
+    def test_abbreviations_of_no_verify_are_denied(self):
+        for command in ('git commit --no-veri -m x', 'git commit --no-verif -m x', 'git push --no-ver',
+                        'git push --no-v', 'git commit --no-veri -m "x'):
+            with self.subTest(command=command):
+                self.assertIn('--no-verify skips the checks', self.reason(self.bash(command)))
+        self.assertEqual(self.calls(), [])
+        for command in ('git commit --no-verbose -m x', 'git commit --no-edit -m x', 'git push --no-thin'):
+            with self.subTest(command=command):
+                self.assertPass(self.bash(command))
+        self.assertEqual(len(self.calls()), 3)
+
+    def test_values_attached_to_u_and_S_are_not_dash_n(self):
+        for command in ('git commit -uno -m x', 'git commit -S1n2 -m x'):
+            with self.subTest(command=command):
+                os.path.exists(self.args_file) and os.remove(self.args_file)
+                self.assertPass(self.bash(command))
+                self.assertEqual(len(self.calls()), 1)
+        os.path.exists(self.args_file) and os.remove(self.args_file)
+        for command in ('git commit -an', 'git commit -u --no-verify', 'git commit -u -n'):
+            with self.subTest(command=command):
+                self.assertIn('--no-verify skips the checks', self.reason(self.bash(command)))
+        self.assertEqual(self.calls(), [])
+
 
 class GuardFilesTest(GuardCase):
     def setUp(self):
