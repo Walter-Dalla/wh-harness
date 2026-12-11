@@ -14,6 +14,7 @@ import re
 import shutil
 import subprocess
 import sys
+import tempfile
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 DEFAULT_PLUGIN = os.path.abspath(os.path.join(HERE, '..', '..', '..'))
@@ -23,7 +24,7 @@ MARKETPLACE, PLUGIN_ID = 'wh-harness', 'wh@wh-harness'
 CONTEXT_KEYS = {'glossario', 'features', 'indice_features', 'codegraph', 'class_name_globs', 'max_features',
                 'max_termos', 'max_simbolos', 'max_interage', 'min_score', 'min_prompt', 'max_chars', 'idioma',
                 'secoes'}
-NO_PROFILE = {'profile', 'retro', 'adopt', 'quick', 'pending', 'plan'}
+NO_PROFILE = {'profile', 'retro', 'adopt', 'quick', 'pending', 'plan', 'secrets-audit'}
 AGENTS_DIR = os.path.join('.claude', 'agents')
 TEMPLATE_MARK = re.compile(r'<!--\s*wh-template:\s*(\S+)\s+(\d+)\s*-->')
 COMMAND_KEYS = ('build', 'suite', 'typecheck', 'service', 'health')
@@ -240,6 +241,44 @@ class Check:
             self.add('WARN', 'guardrail', "no CI workflow or pre-commit hook found (the owner's: a CI job that runs the suite "
                      "and the typecheck of the profile's Commands)")
 
+    def secrets(self):
+        """The history scanned by gitleaks; the detail names rule and file only, never the `Secret` or `Match` of the report."""
+        if not os.path.exists(self.p('.git')):
+            return
+        exe = shutil.which('gitleaks')
+        if not exe:
+            self.add('WARN', 'secrets', 'gitleaks absent: the history was not scanned')
+            return
+        tmp = tempfile.mkdtemp(prefix='wh-gitleaks-')
+        report = os.path.join(tmp, 'report.json')
+        try:
+            try:
+                code = subprocess.run([exe, 'git', '--redact', '--no-banner', '--report-format', 'json', '--report-path', report, self.root],
+                                      capture_output=True, text=True, timeout=60).returncode
+            except subprocess.TimeoutExpired:
+                return self.add('WARN', 'secrets', 'scan did not finish: timeout after 60 s')
+            except OSError as exc:
+                return self.add('WARN', 'secrets', 'scan did not finish: %s' % exc.strerror)
+            if code not in (0, 1):
+                return self.add('WARN', 'secrets', 'scan did not finish: gitleaks exit %d' % code)
+            try:
+                with open(report, encoding='utf-8') as fh:
+                    found = json.load(fh)
+            except OSError:
+                return self.add('WARN', 'secrets', 'scan did not finish: no report')
+            except ValueError:
+                found = None
+            if not isinstance(found, list):
+                return self.add('WARN', 'secrets', 'scan did not finish: the report is not a list')
+        finally:
+            shutil.rmtree(tmp, ignore_errors=True)
+        if not found:
+            return self.add('OK', 'secrets', 'history scanned')
+        pairs = ['%s %s' % (f.get('RuleID', '?'), f.get('File', '?')) if isinstance(f, dict) else '?' for f in found]
+        more = '; … %d more' % (len(pairs) - 5) if len(pairs) > 5 else ''
+        self.add('MISSING', 'secrets', "%d finding(s) in the history: %s%s (the owner's: rotate each one, then /wh:secrets-audit)" % (
+            len(pairs), '; '.join(pairs[:5]), more))
+
     def codegraph(self):
         if os.path.isfile(self.p('.codegraph', 'codegraph.db')):
             self.add('OK', 'codegraph', '.codegraph/codegraph.db')
@@ -331,6 +370,7 @@ class Check:
         self.settings()
         self.gitignore()
         self.guardrail()
+        self.secrets()
         self.codegraph()
         self.links()
         self.agents()

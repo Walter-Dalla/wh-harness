@@ -20,9 +20,9 @@ SETTINGS = {'extraKnownMarketplaces': {'wh-harness': {'source': {'source': 'gith
 ENV_IGNORE = '.env\n.env.*\n'  # required by check.py since pending-021-070-28
 
 
-def run(root, *extra):
+def run(root, *extra, env=None):
     p = subprocess.run([sys.executable, '-I', SCRIPT, '--root', root, '--plugin-root', PLUGIN, '--json', *extra],
-                       capture_output=True, text=True, env=dict(os.environ, WH_CACHE_DIR=tempfile.mkdtemp()))
+                       capture_output=True, text=True, env=dict(os.environ, WH_CACHE_DIR=tempfile.mkdtemp(), **(env or {})))
     return p.returncode, {(it['item'], it['estado']) for it in json.loads(p.stdout)}, json.loads(p.stdout)
 
 
@@ -183,6 +183,54 @@ class ChecarTest(unittest.TestCase):
         self.assertEqual(ignore('/.env\n.env.*\n'), [('OK', '.env'), keys_all])
         self.assertEqual(ignore('.env*\n*.pem\n'), [('OK', '.env'), ('WARN', 'not ignored: *.key, .claude/settings.local.json')])
         self.assertEqual(ignore('.env\n/.env.*\n*.pem\n*.key\n.claude/settings.local.json\n'), [('OK', '.env')])
+
+    def test_secrets_scan_missing_clean_absent_and_never_prints_the_value(self):
+        repo = os.path.join(self.tmp, 'repo')
+        os.makedirs(os.path.join(repo, '.git'))
+        marker = 'wh' + 'MARK' + '-' + '9f3q'  # stands for a credential: never in the output
+        bin_dir = os.path.join(self.tmp, 'bin')
+        empty_dir = os.path.join(self.tmp, 'empty')
+        os.makedirs(empty_dir)
+
+        def fake(report, code):
+            """A `gitleaks` that copies `report` (None: writes nothing) to the --report-path value and exits `code`."""
+            src = os.path.join(self.tmp, 'report.json')
+            if report is not None:
+                self.write(self.tmp, 'report.json', json.dumps(report))
+            copy = 'cp "%s" "$2"; ' % src if report is not None else ''
+            where = os.path.join(self.tmp, 'where')
+            self.write(bin_dir, 'gitleaks', '#!/bin/sh\nwhile [ "$#" -gt 0 ]; do\n  if [ "$1" = --report-path ]; then echo "$2" > "%s"; %sfi\n'
+                       '  shift\ndone\nexit %d\n' % (where, copy, code))
+            os.chmod(os.path.join(bin_dir, 'gitleaks'), 0o755)
+            got = secrets({'PATH': bin_dir + os.pathsep + os.environ.get('PATH', '')})
+            if os.path.exists(where):
+                with open(where, encoding='utf-8') as fh:
+                    self.assertFalse(os.path.exists(fh.read().strip()))  # the temporary report is removed
+                os.remove(where)
+            return got
+
+        def secrets(env):
+            code, _, itens = run(repo, env=env)
+            self.assertNotIn(marker, json.dumps(itens, ensure_ascii=False))
+            return code, [(it['estado'], it['detalhe']) for it in itens if it['item'] == 'secrets']
+
+        leaks = [{'RuleID': 'generic-api-key', 'File': 'src/config.py', 'Secret': marker, 'Match': 'key=' + marker},
+                 {'RuleID': 'aws-access-token', 'File': 'deploy/env.sh', 'Secret': marker, 'Match': marker}]
+        code, lines = fake(leaks, 1)
+        self.assertEqual(code, 1)
+        self.assertEqual(lines, [('MISSING', "2 finding(s) in the history: generic-api-key src/config.py; aws-access-token deploy/env.sh "
+                                             "(the owner's: rotate each one, then /wh:secrets-audit)")])
+        self.assertEqual(fake([], 0)[1], [('OK', 'history scanned')])
+        self.assertEqual(secrets({'PATH': empty_dir})[1], [('WARN', 'gitleaks absent: the history was not scanned')])
+        self.assertEqual(fake(None, 2)[1], [('WARN', 'scan did not finish: gitleaks exit 2')])
+        self.assertEqual(fake(None, 0)[1], [('WARN', 'scan did not finish: no report')])
+        self.assertEqual(fake({'RuleID': 'x'}, 1)[1], [('WARN', 'scan did not finish: the report is not a list')])
+        # more than five findings: five pairs, then the count of the rest
+        many = [{'RuleID': 'r%d' % i, 'File': 'f%d' % i, 'Secret': marker} for i in range(7)]
+        self.assertIn('r4 f4; … 2 more (the owner', fake(many, 1)[1][0][1])
+        # not a git repository: no line
+        shutil.rmtree(os.path.join(repo, '.git'))
+        self.assertEqual(fake([], 0)[1], [])
 
     def test_agent_templates_missing_outdated_owner_and_ok(self):
         """Explore.md and Plan.md copied from skills/adopt/templates/agents/: MISSING, OUTDATED (older marker), WARN (no marker), OK."""
