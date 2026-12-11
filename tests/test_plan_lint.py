@@ -148,6 +148,50 @@ class PlanLintTest(unittest.TestCase):
         self.assertEqual(lines[:10], ['OVERLAP: W1 · a · b · src/f%02d.c' % i for i in range(10)])
         self.assertEqual(lines[10:], ['OVERLAP: W1 · a · b · … 1 more', 'PLAN LINT FAILED: 11 overlap(s)'])
 
+    def big_lane(self, owns, items, exception=''):
+        text = '# big · demo · wave W1 · port — · %d items\nContext: x.\n%sOwns: %s. Union: —.\n' % (
+            items, exception, owns)
+        text += ''.join('## demo-%d · item · internal\nText.\n' % i for i in range(1, items + 1))
+        text += '```\n## demo-99 · fenced, not an item\n```\n## demo-notes\n'
+        self.write('.impl/demo/big.md', text)
+
+    def test_ceiling_fails_without_an_exception_line(self):
+        self.track(*['big/f%02d.c' % i for i in range(16)])
+        self.big_lane('`src/new.c`', 6)
+        code, out = self.lint()
+        self.assertEqual((code, out), (0, 'PLAN LINT OK: 1 lane(s) in 1 wave(s)\n'))  # 6 items is the ceiling
+        self.big_lane('`src/new.c`', 7)
+        code, out = self.lint()
+        self.assertEqual(code, 1, out)
+        self.assertEqual(out.splitlines(), ['CEILING: W1 · big · 7 items, 1 files',
+                                            'PLAN LINT FAILED: 0 overlap(s), 1 lane(s) above the ceiling'])
+        self.big_lane('`big/`', 1)
+        code, out = self.lint()
+        self.assertEqual(code, 1, out)
+        self.assertEqual(out.splitlines(), ['CEILING: W1 · big · 1 items, 16 files',
+                                            'PLAN LINT FAILED: 0 overlap(s), 1 lane(s) above the ceiling'])
+        os.remove(os.path.join(self.repo, 'big', 'f15.c'))
+        self.commit_all()
+        self.big_lane('`big/` `new/a.c` `new/b.c`', 1)  # 15 tracked + 2 new files
+        self.lane('other', '`big/f00.c`')
+        code, out = self.lint()
+        self.assertEqual(code, 1, out)
+        self.assertEqual(out.splitlines(), ['OVERLAP: W1 · big · other · big/f00.c',
+                                            'CEILING: W1 · big · 1 items, 17 files',
+                                            'PLAN LINT FAILED: 1 overlap(s), 1 lane(s) above the ceiling'])
+
+    def test_exception_line_allows_a_lane_above_the_ceiling(self):
+        self.track(*['big/f%02d.c' % i for i in range(16)])
+        self.big_lane('`src/new.c`', 7, 'Exception: one invariant, cannot split\n')
+        code, out = self.lint()
+        self.assertEqual((code, out), (0, 'PLAN LINT OK: 1 lane(s) in 1 wave(s)\n'))
+        self.big_lane('`big/`', 1, 'Exception: one invariant, cannot split\n')
+        code, out = self.lint()
+        self.assertEqual((code, out), (0, 'PLAN LINT OK: 1 lane(s) in 1 wave(s)\n'))
+        self.big_lane('`big/`', 1, 'Exception:\n')  # the label with no text is no exception
+        code, out = self.lint()
+        self.assertEqual(code, 1, out)
+
     @unittest.skipUnless(os.path.exists('/dev/full'), 'needs /dev/full')
     def test_exit_does_not_depend_on_stdout(self):
         self.track('src/a.c')

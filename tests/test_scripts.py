@@ -825,6 +825,110 @@ class ScriptsTest(unittest.TestCase):
         self.assertNotIn('OPEN_PR=', out)
         self.assertTrue(out.endswith('ENV OK\n'), out)
 
+    def test_scope_reads_labels_only_at_the_start_of_a_header_line(self):
+        lane = self.lane('# f · demo · wave W1\n'
+                         'Context: the rules, see Union: rules in `rules/a.md`.\n'
+                         'Owns: `src/*`.\n'
+                         'May touch the minimum of: `other/*`.\n'
+                         'Pair: the May touch of `pair/b.md`.\n'
+                         '## demo-1 · item · internal\n')
+        for f in ('src/a.cs', 'rules/a.md', 'other/b.cs', 'pair/b.md'):
+            self.write(f)
+        self.commit_all()
+        code, out = run(SCOPE, self.repo, '--classify', lane, self.base)
+        self.assertEqual(code, 0, out)
+        self.assertEqual(sorted(out.splitlines()),
+                         ['MAY: other/b.cs', 'OUTSIDE: pair/b.md', 'OUTSIDE: rules/a.md', 'OWN: src/a.cs'])
+
+    def test_scope_names_an_outside_path_cited_below_the_header(self):
+        lane = self.lane('# f · demo · wave W1\n'
+                         'Context: the rules of `rules/a.md`.\n'
+                         'Owns: `src/*`.\n'
+                         '## demo-1 · item · internal\n'
+                         'Also edit `docs/guide.md`.\n'
+                         '## Orchestrator note\n'
+                         'And `notes/`.\n')
+        for f in ('src/a.cs', 'docs/guide.md', 'notes/n.md', 'rules/a.md', 'stray.txt'):
+            self.write(f)
+        self.commit_all()
+        code, out = run(SCOPE, self.repo, lane, self.base)
+        self.assertEqual(code, 1, out)
+        self.assertEqual(sorted(out.splitlines()), [
+            'OUTSIDE: docs/guide.md (cited below the header: move it to the May touch line)',
+            'OUTSIDE: notes/n.md (cited below the header: move it to the May touch line)',
+            'OUTSIDE: rules/a.md',  # cited only in the header's prose
+            'OUTSIDE: stray.txt'])
+        code, out = run(SCOPE, self.repo, '--classify', lane, self.base)
+        self.assertIn('OUTSIDE: docs/guide.md\n', out)  # --classify keeps its format
+
+    def test_every_runnable_script_is_executable_in_the_index(self):
+        try:
+            p = subprocess.run(['git', 'ls-files', '-s', '--', 'plugins/wh/skills'], cwd=ROOT,
+                               capture_output=True, text=True)
+        except OSError:
+            self.skipTest('git is not installed')
+        if p.returncode != 0:
+            self.skipTest('the tests do not run inside a git checkout')
+        script = re.compile(r'^plugins/wh/skills/[^/]+/scripts/[^/]+\.sh$')
+        modes = {}
+        for line in p.stdout.splitlines():
+            meta, path = line.split('\t', 1)
+            if script.match(path) and not path.endswith('/lane_scope_lib.sh'):  # the lib is sourced, never run
+                modes[path] = meta.split()[0]
+        self.assertTrue(modes, p.stdout)
+        self.assertEqual({path: mode for path, mode in modes.items() if mode != '100755'}, {})
+
+    def test_scripts_that_need_bash_4_say_so(self):
+        bash4 = re.compile(r'\b(mapfile|readarray)\b|\bdeclare\s+-[A-Za-z]*A'
+                           r'|\$\{[#!]?[A-Za-z_][A-Za-z0-9_]*(\[[^]]*\])?(\^\^|,,|\^|,)')
+        skills = os.path.join(ROOT, 'plugins', 'wh', 'skills')
+        checked = 0
+        for skill in sorted(os.listdir(skills)):
+            folder = os.path.join(skills, skill, 'scripts')
+            if not os.path.isdir(folder):
+                continue
+            for name in sorted(os.listdir(folder)):
+                if not name.endswith('.sh'):
+                    continue
+                with open(os.path.join(folder, name), encoding='utf-8') as fh:
+                    code = fh.read().splitlines()
+                uses = [i for i, l in enumerate(code) if not l.lstrip().startswith('#') and bash4.search(l)]
+                if not uses:
+                    continue
+                checked += 1
+                checks = [i for i, l in enumerate(code) if 'BASH_VERSINFO' in l and not l.lstrip().startswith('#')]
+                self.assertTrue(checks and checks[0] < uses[0],
+                                '%s/%s: bash 4 feature on line %d with no BASH_VERSINFO check above it'
+                                % (skill, name, uses[0] + 1))
+        self.assertGreaterEqual(checked, 3)  # scope.sh, plan_lint.sh, intake.sh at least
+
+    def test_intake_leaves_blocked_files_out_and_lists_them(self):
+        intake = os.path.join(SCRIPTS, 'intake.sh')
+        self.write('pending/P-001-alpha.md', '---\nid: P-001\nstatus: open\n---\n')
+        self.write('pending/P-002-beta.md', '---\nid: P-002\nstatus: open\nblocked: the owner\'s API key\n---\n')
+        self.write('pending/P-003-gamma.md', '---\nid: P-003\nstatus: open\nblocked:\n---\n')  # no text: not blocked
+        pend = os.path.join(os.path.realpath(self.repo), 'pending')
+        alpha, beta, gamma = (os.path.join(pend, n) for n in ('P-001-alpha.md', 'P-002-beta.md', 'P-003-gamma.md'))
+
+        code, out = run(intake, self.tmp, self.repo)
+        self.assertEqual(code, 0, out)
+        lines = out.splitlines()
+        self.assertIn('PENDING=%s %s' % (alpha, gamma), lines)
+        i = lines.index('SLUG=pending-001-003')
+        self.assertEqual(lines[i + 1], 'BLOCKED=' + beta)
+        self.assertEqual(lines[-1], 'INTAKE OK')
+
+        code, out = run(intake, self.tmp, self.repo, 'P-002')
+        self.assertEqual(code, 0, out)
+        self.assertIn('PENDING=%s\n' % beta, out)  # named, taken even when blocked
+        self.assertNotIn('BLOCKED=', out)
+
+        os.remove(alpha)
+        os.remove(gamma)
+        code, out = run(intake, self.tmp, self.repo)
+        self.assertEqual(code, 1, out)
+        self.assertEqual(out, 'INTAKE FAILED: no open pending file in %s that is not blocked\n' % pend)
+
 
 if __name__ == '__main__':
     unittest.main()
