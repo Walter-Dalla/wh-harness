@@ -26,7 +26,7 @@ The rule that holds the two halves together: **the skill has the procedure, the 
 | Manifests | `plugins/wh/.claude-plugin/plugin.json` and `icon.png`, `plugins/wh/README.md`, `.claude-plugin/marketplace.json` | what the plugin directory reads; `claude plugin validate --strict` on both (§6) |
 | Agents | `plugins/wh/agents/impl-structure.md`, `impl-enrich.md`, `impl-dev.md`, `impl-qa.md` | subagents of `/wh:implementation` (`subagent_type: "wh:impl-dev"`…) |
 | Project agents | `<repo>/.claude/agents/Explore.md`, `Plan.md` (copied by `/wh:adopt agents` from `plugins/wh/skills/adopt/templates/agents/`) | override Claude Code's native `Explore` and `Plan` with versions that follow the repo's rules (§4, step 8) |
-| Hooks | `plugins/wh/hooks/hooks.json`, `plugins/wh/scripts/` | deterministic hooks; today `prompt-graph` (only runs with `context.json` in the cwd or above) |
+| Hooks | `plugins/wh/hooks/hooks.json`, `plugins/wh/scripts/` | deterministic hooks: `prompt-graph` (`UserPromptSubmit`; only runs with `context.json` in the cwd or above) and the secrets guard (`PreToolUse` on `Bash`, `Write`, `Edit` and `Read`; only runs with `.claude/profile/` in the cwd or above), §3.6 |
 | Project common profile | `<repo>/.claude/profile/_common.md` | clone, toolchain, git, ports, navigation, docs, limits |
 | Per-skill profile | `<repo>/.claude/profile/<skill>.md` | only what that skill uses; cites `_common § X` instead of repeating |
 | Hook sources | `<repo>/.claude/profile/context.json` | turns `prompt-graph` on in the project and says where glossary, features and CodeGraph are |
@@ -147,6 +147,46 @@ The output has pointers only and a `max_chars` cap. The model decides what to op
 - **Writing:** atomic (`.tmp` file followed by `os.replace`), safe with several sessions at once.
 - **Times measured on a real project** (29 features, 240 terms, 334 symbols, ~1060 keys): rebuild ~0.18 s; query with a warm cache ~30 ms.
 - **Context cost:** about 300 to 900 characters per prompt with a hit and zero without one.
+
+### 3.6 The secrets guard (`PreToolUse`)
+
+A second hook of the plugin, `plugins/wh/scripts/secrets_guard.py`, stops a secret before it lands in a commit, a push or a tracked file. A rule in a skill depends on the agent obeying it; the hook does not. `hooks.json` calls it on `PreToolUse` with the matcher `Bash|Write|Edit|Read` (timeout 30 s), only when a folder with `.claude/profile/` is at the cwd or above (a repository that adopted the harness). It runs inside subagents too. It never rewrites a call: it denies it or stays silent.
+
+Per tool:
+
+- **`Bash`**: every simple command of the text (read by `shell_words.py`) that is `git [options] commit` or `git [options] push`; the repository is the `-C` directory, else the event's cwd. Leading `NAME=value` words and the wrappers `env`, `command`, `exec`, `nohup` and `time` are skipped; `bash -c`, `sh -c`, `eval`, a backquoted substitution and a `$( … )` inside a quoted word are read again (at most 3 levels deep). A text the parser cannot read (an unbalanced quote, or deeper than 3 levels) that still holds `git` and later `commit` or `push` as whole words is scanned anyway in the cwd: a scan too many costs a second, a missed one costs a leak.
+  - `commit`: `gitleaks git --pre-commit --staged --redact --no-banner --report-format json`, the changes staged when the hook runs.
+  - `push`: `gitleaks git --log-opts="<ref> --not --remotes=<remote>"` with the same flags, the commits on no ref of that remote; `<remote>` is the first word after `push` when `git remote` lists it, else `origin`; `<ref>` is the source of the first refspec after it, else `HEAD`. The raw-text fallback scans `HEAD --not --remotes` (every remote).
+  - `--no-verify` on either, and `-n` on `commit` (on `push`, `-n` is a dry run and passes), is refused: it skips the checks of the repository.
+- **`Write`** (`content`) and **`Edit`** (`new_string`), on a file git would track (`git check-ignore` exits 1 in the nearest existing folder of the file; an ignored file such as `.env`, or a file outside a repository, passes): each line of the new text against three named patterns, `password assignment` (`password`, `passwd` or `pwd`, any case, then `=` or `:` and a value, quoted or not, the connection-string form included), `credentials in a URL` (`scheme://user:<value>@host`) and `private key` (a `BEGIN … PRIVATE KEY` header). A placeholder value passes (empty, `<…>`, `${…}`, `$NAME`, `%NAME%`, `{{…}}`, only `*` or `x`, `changeme`, `example`, `password`, `secret`, `your-…`), as does a line holding `gitleaks:allow`. The first hit denies.
+- **`Read`** of a file named `.env` or `.env.<anything>`, except `.env.example`, `.env.sample`, `.env.template` and `.env.dist`: denied, so its values stay out of the transcript; the variable names come from the example file or from the Secrets section of the common profile.
+
+What the model sees is the deny reason, which names the rule, the file and the line, never the value. A gitleaks finding reads `secrets guard: gitleaks found <n> secret(s): <RuleID> · <File>:<StartLine>; …` (at most 5, then `… <k> more`) and says to replace the value with a placeholder or the variable name, or to mark a false positive with a `gitleaks:allow` comment on its line; a file write reads `secrets guard: line <n> of the new text looks like a credential (<pattern name>)`.
+
+When it stays silent (the call passes):
+
+- no `.claude/profile/` at the cwd or above (Python is not even called);
+- `WH_SECRETS_GUARD=0` in the session environment (the whole guard), `WH_ENV_READ=1` (the `Read` check only);
+- `gitleaks` not on the `PATH`: one stderr line, `secrets guard: gitleaks is not installed, this commit was not scanned` (or `push`), and the call goes on;
+- gitleaks failing, timing out after 25 s or leaving no list report: one stderr line;
+- its own errors (an event that is not a JSON object, a missing field, an exception): one stderr line at most. The guard denies only on a finding.
+
+**Range mode**, one scan for the QA, the PR gate and cleanup: `python3 secrets_guard.py --range <a>..<b> [--repo <dir>]` (`<dir>` defaults to `.`) runs `gitleaks git --log-opts="<a>..<b>"` with the flags of the push scan and prints exactly one of:
+
+```
+SECRETS CLEAN: <a>..<b>                              (exit 0)
+SECRETS FOUND: <RuleID> · <File>:<StartLine>         (one line per finding, all of them; exit 1)
+SECRETS SKIPPED: gitleaks absent                     (exit 0)
+```
+
+or `SECRETS_GUARD FAILED: <reason>` (exit 2: a bad call, `<dir>` not a git repository, a range git does not know, gitleaks failing or timing out after 120 s). The exit never depends on stdout being writable.
+
+Limits:
+
+- The commit scan sees only what is staged when the hook runs: `git commit -a` or `git commit <paths>` stage at commit time, so those changes reach gitleaks at the push scan.
+- The `Read` check does not see a `cat .env` in `Bash`: a speed bump, not a wall.
+- The file patterns are line regexes: a value split across lines passes, and code that names a password variable may be refused (`gitleaks:allow` on the line).
+- gitleaks 8.19 or newer (`gitleaks git`); the flags of the commit scan (`--pre-commit --staged`) come from `gitleaks git --help` and were not checked against a real binary by the run that wrote the guard (the tests use a fake `gitleaks`). Both argument lists are module constants of the script (`COMMIT_SCAN`, `LOG_SCAN`): a version that needs other flags is one edit.
 
 ---
 
@@ -417,7 +457,7 @@ To turn off in one session only: `WH_PROMPT_GRAPH=0 claude`. To turn off in the 
 3. In the skill body, cite `profile § <Section>`, never a command. Handle `PROFILE_MISSING` by calling `Skill(wh:profile, "<name>")`. Plugin files: `${CLAUDE_PLUGIN_ROOT}/skills/<name>/…`.
 4. Bump `version` in `plugins/wh/.claude-plugin/plugin.json` (no release tag is created: a project pins by commit, §4 step 7).
 
-**New generic hook:** a script in `plugins/wh/scripts/` and an entry in `plugins/wh/hooks/hooks.json` using `${CLAUDE_PLUGIN_ROOT}`. Whatever depends on the project comes from a file in `.claude/profile/`; without that file, the hook exits silently. A hook never blocks: exceptions go to stderr. Test in `tests/` against `examples/demo/`.
+**New generic hook:** a script in `plugins/wh/scripts/` and an entry in `plugins/wh/hooks/hooks.json` using `${CLAUDE_PLUGIN_ROOT}`. Whatever depends on the project comes from a file in `.claude/profile/`; without that file, the hook exits silently. A hook never blocks on its own error: exceptions go to stderr and the call proceeds (the secrets guard denies only on a finding, §3.6). Test in `tests/` against `examples/demo/`.
 
 **New shell script:** `bash -n` and `shellcheck -S warning` run in CI; a test in its own module `tests/test_<script>.py`, importing the helpers of `tests/test_scripts.py`, builds a temporary repo and exercises the script.
 
