@@ -293,10 +293,11 @@ def _heredoc_end(text, m):
 def _closing(text, j, arithmetic=False):
     """(index after the `)` that closes a substitution whose body starts at `j`, True), or (len(text), False).
     Parentheses inside quotes or inside a heredoc body do not count. Inside an arithmetic, from a `((` (with or without
-    `$`) up to its matching `))`, a `<<` is a shift, not a heredoc; `arithmetic`: the body is one (`$(( … ))`). A
-    here-string `<<<` is one token."""
+    `$`) up to its matching `))`, or from a `$[` up to its matching `]`, a `<<` is a shift, not a heredoc;
+    `arithmetic`: the body is one (`$(( … ))`). A here-string `<<<` is one token."""
     n, level, double = len(text), 1, False
     arith = 0 if arithmetic else None  # the level at which the open arithmetic ends
+    square = 0  # depth of brackets inside an open `$[ … ]`
     while j < n:
         c = text[j]
         if c == '\\':
@@ -311,12 +312,16 @@ def _closing(text, j, arithmetic=False):
             j = n if end < 0 else end + 1
         elif text.startswith('<<<', j):
             j += 3
-        elif arith is None and text.startswith('<<', j):
+        elif arith is None and not square and text.startswith('<<', j):
             m = HEREDOC.match(text, j)
             j = _heredoc_end(text, m) if m else j + 2
         else:
             if arith is None and text.startswith('((', j):
                 arith = level
+            if c == '[' and (square or (j and text[j - 1] == '$')):
+                square += 1
+            elif c == ']' and square:
+                square -= 1
             level += {'(': 1, ')': -1}.get(c, 0)
             j += 1
             if arith is not None and level <= arith:
