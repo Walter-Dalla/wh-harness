@@ -386,7 +386,7 @@ class GuardBashTest(GuardCase):
         for command in ('echo "$(echo $((1<<2)); git commit -n -m x)"',
                         'echo "$(echo $((1<<2)); git commit --no-verify -m x)"',
                         'x="$(echo $((1 << 2)); git commit -n -m y)"', 'echo "$(cat <<< "a"; git commit -n -m x)"',
-                        'echo "$(echo "$((1<<2))"; git commit -n -m x)"'):
+                        'echo "$(echo "$((1<<2))"; git commit -n -m x)"', 'echo "$(echo $[1<<2]; git commit -n -m x)"'):
             with self.subTest(command=command):
                 self.assertIn('--no-verify skips the checks', self.reason(self.bash(command)))
         self.assertEqual(self.calls(), [])
