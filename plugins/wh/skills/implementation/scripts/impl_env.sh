@@ -14,7 +14,8 @@
 # and behind with no worktree = `ENV FAILED` (the owner says which). AHEAD= and BEHIND= are the counts against
 # <main> after that. The same facts are written to .impl/<slug>/env, which lane_prompt.sh reads.
 # With PR_MODE=github, one `OPEN_PR=<number> <head branch>` line right after PR_MODE= per open pull request whose
-# head starts with impl/ (none, or a failing `gh pr list` = no line).
+# head starts with impl/, other than the one of this run (head impl/<slug>); none, or a failing `gh pr list` = no
+# line.
 # --pull-only: the same checks and `git pull --ff-only`, then ROOT=, MAIN=, REMOTE=, BASE= and `PULL OK`; nothing
 # else is changed (no exclude line, no .impl/, no worktree, no gh, no codegraph).
 set -u
@@ -105,6 +106,7 @@ open_prs=
 if [ "$pr_mode" = github ]; then
   open_prs=$(gh pr list --state open --limit 100 --json number,headRefName \
     --jq '.[] | select(.headRefName | startswith("impl/")) | "\(.number) \(.headRefName)"' 2>/dev/null) || open_prs=
+  open_prs=$(printf '%s\n' "$open_prs" | awk -v own="impl/$slug" '$2 != own')
 fi
 
 codegraph=absent
