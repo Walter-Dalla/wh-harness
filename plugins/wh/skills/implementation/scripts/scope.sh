@@ -6,7 +6,7 @@
 # `*` crosses folders); a label inside other prose (`Context:`, `Pair:`, a note) grants no scope.
 # "Union:" are the profile's union files (§ Union files), which every lane may append to.
 # Output: one line per file outside the scope ("OUTSIDE: …", exit 1) and the "May touch" ones ("WARNING expected: …").
-# An OUTSIDE file the lane file cites in backticks anywhere (an item, a note) says so:
+# An OUTSIDE file the lane file cites in backticks below the header (an item, a note) says so:
 # "OUTSIDE: <file> (cited below the header: move it to the May touch line)".
 # --classify: one line per changed file, "OWN: …", "UNION: …", "MAY: …" or "OUTSIDE: …" (same precedence), exit 0.
 set -u
@@ -41,8 +41,9 @@ if [ $classify -eq 1 ]; then
   exit 0
 fi
 
-# Every path in backticks anywhere in the lane file: an OUTSIDE file cited there belongs on the May touch line.
-mapfile -t cited < <(grep -o '`[^`]*`' "$lane" | tr -d '`' | sed 's|/$|/*|')
+# Every path in backticks below the header (from the first "## " line on): an OUTSIDE file cited there belongs on
+# the May touch line.
+mapfile -t cited < <(sed -n '/^## /,$p' "$lane" | grep -o '`[^`]*`' | tr -d '`' | sed 's|/$|/*|')
 
 out=0
 while IFS= read -r f; do

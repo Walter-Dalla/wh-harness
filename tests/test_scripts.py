@@ -842,12 +842,13 @@ class ScriptsTest(unittest.TestCase):
 
     def test_scope_names_an_outside_path_cited_below_the_header(self):
         lane = self.lane('# f · demo · wave W1\n'
+                         'Context: the rules of `rules/a.md`.\n'
                          'Owns: `src/*`.\n'
                          '## demo-1 · item · internal\n'
                          'Also edit `docs/guide.md`.\n'
                          '## Orchestrator note\n'
                          'And `notes/`.\n')
-        for f in ('src/a.cs', 'docs/guide.md', 'notes/n.md', 'stray.txt'):
+        for f in ('src/a.cs', 'docs/guide.md', 'notes/n.md', 'rules/a.md', 'stray.txt'):
             self.write(f)
         self.commit_all()
         code, out = run(SCOPE, self.repo, lane, self.base)
@@ -855,6 +856,7 @@ class ScriptsTest(unittest.TestCase):
         self.assertEqual(sorted(out.splitlines()), [
             'OUTSIDE: docs/guide.md (cited below the header: move it to the May touch line)',
             'OUTSIDE: notes/n.md (cited below the header: move it to the May touch line)',
+            'OUTSIDE: rules/a.md',  # cited only in the header's prose
             'OUTSIDE: stray.txt'])
         code, out = run(SCOPE, self.repo, '--classify', lane, self.base)
         self.assertIn('OUTSIDE: docs/guide.md\n', out)  # --classify keeps its format
