@@ -27,10 +27,12 @@ Reads the event (`tool_name`, `tool_input`, `cwd`) from stdin. A deny is one JSO
   --remotes=<remote>"`). gitleaks exit 1 with a non-empty report = deny with `<RuleID> · <File>:<StartLine>` of at
   most 5 findings.
 - `Write` (`content`) and `Edit` (`new_string`) on a file git would track (`git check-ignore` exits 1): the first
-  line that looks like a credential (named patterns `password assignment`, `credentials in a URL`, `private key`) is
-  denied, unless its value is a placeholder or the line holds `gitleaks:allow`. A password counts only as a literal:
-  a quoted value, or a bare one in a connection string or (outside code files) on a `KEY=value` line; a name, an
-  attribute, a call, a subscript, a `name: type` and the shell variables `PWD`/`OLDPWD` pass.
+  line that looks like a credential (named patterns `password assignment`, `credentials in a URL` with or without a
+  user before the `:`, `private key`) is denied, unless its value is a placeholder or the line holds `gitleaks:allow`.
+  A password counts only as a literal: a quoted value, or a bare one in a connection string or, outside code files,
+  on a `KEY=value` line (a Dockerfile `ENV`/`ARG` line too, its first pair only) or attached to a command option
+  (`--password=<value>`); a name, an attribute, a call, a subscript, a `name: type` and the shell variables
+  `PWD`/`OLDPWD` pass, as does a label that ends a string (`"Password: "`, the quote after it closing the string).
 - `Read` of `.env` or `.env.<anything>` (but the example, sample, template and dist files) is denied;
   `WH_ENV_READ=1` turns this check off. It sees the `Read` tool only.
 Silent pass: `WH_SECRETS_GUARD=0`; an event that is not a JSON object, has no object `tool_input` or a non-string
