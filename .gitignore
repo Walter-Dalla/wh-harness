@@ -4,3 +4,9 @@ __pycache__/
 .impl/
 /retro/
 /pending/
+.env
+.env.*
+!.env.example
+*.pem
+*.key
+.claude/settings.local.json
