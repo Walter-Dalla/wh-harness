@@ -9,8 +9,8 @@
 //   {"scheme": "dark"}                        prefers-color-scheme, light or dark (--scheme is the first one)
 //   {"storage": {"key": "value"}}             localStorage entries, set before the scripts of every page loaded after it
 //   {"goto": "http://127.0.0.1:5101/path"}    navigate and wait for the load event
-//   {"wait": "<js expression>"}               poll until the expression is truthy (any value: an element counts; an
-//                                             expression, not statements)
+//   {"wait": "<js expression>"}               poll until the expression is truthy (any value: an element counts; a
+//                                             final ";" is dropped; text that is not an expression fails the step at once)
 //   {"click": "<css selector>"}               wait for the element, scroll it to the center of the viewport, click its center (real mouse)
 //     "noScroll": true on a click: no scroll (a sticky header, a position check); the element must already be in view
 //   {"type": ["<css selector>", "text"]}      click the element and insert the text
@@ -235,9 +235,13 @@ async function main() {
       return step.goto;
     },
     // Polls a boolean, so a value that does not serialize (an element with a cyclic property) still counts; a promise
-    // is awaited first, as before.
+    // is awaited first, as before. The wrapper is compiled once before polling: text that is not an expression fails
+    // the step at once, while an error thrown as the page runs (a SyntaxError of JSON.parse included) keeps polling.
     wait: async (step, ms) => {
-      await until(`(async () => !!(await (${step.wait}\n)))()`, ms, `not true: ${step.wait}`);
+      const expression = `(async () => !!(await (${String(step.wait).replace(/[;\s]+$/, '')}\n)))()`;
+      const compiled = await page('Runtime.compileScript', { expression, sourceURL: '', persistScript: false });
+      if (compiled.exceptionDetails) throw new Error(`not an expression: ${step.wait} (${(compiled.exceptionDetails.exception?.description ?? compiled.exceptionDetails.text).split('\n')[0]})`);
+      await until(expression, ms, `not true: ${step.wait}`);
       return step.wait;
     },
     click: async (step, ms) => { await click(step.click, ms, step.noScroll === true); return step.click; },

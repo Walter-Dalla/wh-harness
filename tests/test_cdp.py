@@ -129,6 +129,23 @@ class CdpTest(unittest.TestCase):
         ])
         self.assertEqual(code, 0, out)
 
+    def test_wait_drops_a_final_semicolon_and_fails_at_once_on_a_syntax_error(self):
+        code, out = self.drive([{'goto': self.url}, {'wait': 'document.title;'}])
+        self.assertEqual(code, 0, out)
+        self.assertEqual(out.splitlines()[1], 'OK 2 wait document.title;')
+        code, out = self.drive([{'goto': self.url}, {'wait': 'var a = 1; a', 'timeout': 4000}])
+        self.assertEqual(code, 1, out)
+        line = out.splitlines()[1]
+        self.assertTrue(line.startswith('XX 2 wait not an expression: var a = 1; a (SyntaxError'), out)
+        self.assertNotIn(' after ', line)
+        # A SyntaxError thrown as the page runs (JSON.parse of a state not written yet) is a value to wait for.
+        code, out = self.drive([
+            {'goto': self.url},
+            {'eval': 'setTimeout(() => { window.s = JSON.stringify({ok: 1}) }, 300), 1'},
+            {'wait': 'JSON.parse(window.s || "").ok'},
+        ])
+        self.assertEqual(code, 0, out)
+
     def test_click_with_noscroll_leaves_the_page_where_it_is(self):
         code, out = self.drive([{'goto': self.url}, {'click': '#go', 'noScroll': True}, {'eval': 'scrollY', 'expect': 0}])
         self.assertEqual(code, 0, out)
