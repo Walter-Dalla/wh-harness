@@ -9,7 +9,7 @@
 //   {"scheme": "dark"}                        prefers-color-scheme, light or dark (--scheme is the first one)
 //   {"storage": {"key": "value"}}             localStorage entries, set before the scripts of every page loaded after it
 //   {"goto": "http://127.0.0.1:5101/path"}    navigate and wait for the load event
-//   {"wait": "<js expression>"}               poll until the expression is truthy
+//   {"wait": "<js expression>"}               poll until the expression is truthy (any value: an element counts)
 //   {"click": "<css selector>"}               wait for the element, scroll it into view, click its center (real mouse)
 //   {"type": ["<css selector>", "text"]}      click the element and insert the text
 //   {"key": "Enter"}                          Enter, Tab, Escape, Backspace, ArrowUp, ArrowDown, ArrowLeft, ArrowRight
@@ -229,7 +229,12 @@ async function main() {
       await loaded.promise;
       return step.goto;
     },
-    wait: async (step, ms) => { await until(step.wait, ms, `not true: ${step.wait}`); return step.wait; },
+    // Polls a boolean, so a value that does not serialize (an element with a cyclic property) still counts; a promise
+    // is awaited first, as before.
+    wait: async (step, ms) => {
+      await until(`(async () => !!(await (${step.wait}\n)))()`, ms, `not true: ${step.wait}`);
+      return step.wait;
+    },
     click: async (step, ms) => { await click(step.click, ms); return step.click; },
     type: async (step, ms) => {
       const [selector, text] = Array.isArray(step.type) ? step.type : [];

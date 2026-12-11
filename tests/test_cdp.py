@@ -121,6 +121,14 @@ class CdpTest(unittest.TestCase):
         self.assertEqual(code, 0, out)
         self.assertEqual(out.splitlines()[-1], 'CDP: 3 ok, 0 failed, 0 console error(s)')
 
+    def test_wait_accepts_an_element_with_a_cyclic_property(self):
+        code, out = self.drive([
+            {'goto': self.url},
+            {'eval': "(() => { const e = document.querySelector('#h'); e.self = e; return 1; })()"},
+            {'wait': "document.querySelector('#h')", 'timeout': 1000},
+        ])
+        self.assertEqual(code, 0, out)
+
     def test_bad_calls_fail_before_the_browser_starts(self):
         for steps, args, reason in (([{'goto': 'x', 'eval': '1'}], (), 'needs exactly one of'),
                                     ([], (), 'not a non-empty array'),
