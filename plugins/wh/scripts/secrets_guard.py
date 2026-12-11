@@ -98,6 +98,7 @@ GIT_ARG_OPTIONS = {'-C', '-c', '--git-dir', '--work-tree', '--namespace', '--sup
 PUSH_ARG_OPTIONS = {'--repo', '-o', '--push-option', '--receive-pack', '--exec'}
 COMMIT_ARG_LETTERS = 'mFcCt'  # short options of `git commit` whose argument follows them
 RAW_GIT = re.compile(r'\bgit\b')
+NO_VERIFY_WORD = re.compile(r'(?<![\w-])--no-v[a-z]*')  # `--no-verify` or a word that may abbreviate it
 
 _VALUE = r'''("[^"]*"|'[^']*'|<[^>\n]*>|\{\{.*?\}\}|\$\{[^}]*\}|[^\s;,'"&)\]}]*)'''
 # Groups: the name, the separator, the value. The name stands alone (`db_password` yes, `OLDPWD` no).
@@ -308,8 +309,9 @@ def _closing(text, j):
 
 def _substitutions(text):
     """The command substitutions the shell would run in `text`: the text between backquotes and inside `$( … )`,
-    unquoted or inside double quotes, and inside an unquoted `<( … )` or `>( … )`. Single quotes, a comment and the body of a heredoc with a quoted delimiter
-    are literal text: never read again (a commit message may quote a git command)."""
+    unquoted or inside double quotes, and inside an unquoted `<( … )` or `>( … )`. Single quotes, a comment and the
+    body of a heredoc with a quoted delimiter are literal text: never read again (a commit message may quote a git
+    command)."""
     out, i, n, double = [], 0, len(text), False
     while i < n:
         c = text[i]
@@ -371,15 +373,21 @@ def find_calls(text, cwd, depth, calls, unknown):
                 calls.append(call)
 
 
+def _no_verify(word):
+    """`word` is `--no-verify` or an abbreviation of it git may take, from `--no-v` on."""
+    return len(word) >= len('--no-v') and '--no-verify'.startswith(word)
+
+
 def skips_checks(sub, rest):
-    """`--no-verify` on commit or push; `-n` (also inside a short-option cluster) on commit only."""
+    """`--no-verify` (or an abbreviation) on commit or push; `-n` (also inside a short-option cluster) on commit
+    only."""
     i = 0
     while i < len(rest):
         w = rest[i]
         i += 1
         if w == '--':
             break
-        if w == '--no-verify':
+        if _no_verify(w):
             return True
         if sub == 'commit' and w.startswith('-') and not w.startswith('--'):
             for k, letter in enumerate(w[1:]):
@@ -437,7 +445,7 @@ def scan_bash(command, cwd, deadline):
         subs = [s for s in ('commit', 'push') if re.search(r'\b%s\b' % s, later)]
         if not subs:
             continue
-        if '--no-verify' in text:
+        if any(_no_verify(w) for w in NO_VERIFY_WORD.findall(text)):
             return NO_VERIFY
         if re.search(r'(?i)-c\s*core\.hookspath', text):
             return HOOKS_PATH

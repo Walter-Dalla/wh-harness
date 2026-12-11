@@ -359,6 +359,17 @@ class GuardBashTest(GuardCase):
         self.assertPass(self.bash('if true; then git commit -m x; fi'))
         self.assertEqual(len(self.calls()), 1)
 
+    def test_abbreviations_of_no_verify_are_denied(self):
+        for command in ('git commit --no-veri -m x', 'git commit --no-verif -m x', 'git push --no-ver',
+                        'git push --no-v', 'git commit --no-veri -m "x'):
+            with self.subTest(command=command):
+                self.assertIn('--no-verify skips the checks', self.reason(self.bash(command)))
+        self.assertEqual(self.calls(), [])
+        for command in ('git commit --no-verbose -m x', 'git commit --no-edit -m x', 'git push --no-thin'):
+            with self.subTest(command=command):
+                self.assertPass(self.bash(command))
+        self.assertEqual(len(self.calls()), 3)
+
 
 class GuardFilesTest(GuardCase):
     def setUp(self):
