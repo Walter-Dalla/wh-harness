@@ -9,7 +9,8 @@
 //   {"scheme": "dark"}                        prefers-color-scheme, light or dark (--scheme is the first one)
 //   {"storage": {"key": "value"}}             localStorage entries, set before the scripts of every page loaded after it
 //   {"goto": "http://127.0.0.1:5101/path"}    navigate and wait for the load event
-//   {"wait": "<js expression>"}               poll until the expression is truthy (any value: an element counts)
+//   {"wait": "<js expression>"}               poll until the expression is truthy (any value: an element counts; an
+//                                             expression, not statements)
 //   {"click": "<css selector>"}               wait for the element, scroll it to the center of the viewport, click its center (real mouse)
 //     "noScroll": true on a click: no scroll (a sticky header, a position check); the element must already be in view
 //   {"type": ["<css selector>", "text"]}      click the element and insert the text
