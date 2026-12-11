@@ -764,6 +764,30 @@ class ScriptsTest(unittest.TestCase):
         self.assertEqual(len([n for n in os.listdir(chat) if n.endswith('.md')]), 8)
         self.assertTrue(os.path.isfile(os.path.join(chat, '.lock')))
 
+    def test_retro_path_warns_when_check_ignore_fails(self):
+        retro = os.path.join(ROOT, 'plugins', 'wh', 'skills', 'retro', 'scripts', 'retro_path.sh')
+        real_git = shutil.which('git')
+        bindir = os.path.join(self.tmp, 'bin')
+        os.makedirs(bindir)
+        fake = os.path.join(bindir, 'git')
+        with open(fake, 'w', encoding='utf-8') as fh:  # exit 128 for check-ignore, the real git otherwise
+            fh.write('#!/usr/bin/env bash\n'
+                     'for a in "$@"; do [ "$a" = check-ignore ] && exit 128; done\n'
+                     f'exec {real_git} "$@"\n')
+        os.chmod(fake, 0o755)
+        p = subprocess.run(['bash', retro], cwd=self.repo, capture_output=True, text=True,
+                           env=dict(GIT_ENV, PATH=bindir + os.pathsep + os.environ.get('PATH', '')))
+        self.assertEqual(p.returncode, 0, p.stdout + p.stderr)
+        real = os.path.realpath(self.repo)
+        self.assertRegex(p.stdout, '^' + re.escape(real) + r'/retro/\d{4}-\d\d-\d\d-\d{6}\.md\n$')
+        self.assertIn('git check-ignore failed (exit 128)', p.stderr)
+        exclude = os.path.join(self.repo, '.git', 'info', 'exclude')
+        lines = []
+        if os.path.exists(exclude):
+            with open(exclude, encoding='utf-8') as fh:
+                lines = fh.read().splitlines()
+        self.assertNotIn('/retro/', lines)
+
 
 if __name__ == '__main__':
     unittest.main()

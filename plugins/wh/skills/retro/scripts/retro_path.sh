@@ -6,6 +6,8 @@
 # Clone root = the main worktree of the cwd's repository (an agent worktree resolves to its clone, so the file
 # outlives the worktree); outside git, the cwd. A retro/ that git does not ignore yet gets `/retro/` in
 # .git/info/exclude; the line in .gitignore is the repo's (/wh:adopt adds it, check.py validates it).
+# A failing `git check-ignore` (exit above 1) prints one warning on stderr, writes no exclude line and still
+# prints the path (a retro is never lost).
 set -u
 
 fail() { echo "RETRO FAILED: $*"; exit 1; }
@@ -22,10 +24,13 @@ mkdir -p "$dir" || fail "cannot create $dir"
 
 if [ "$ingit" = yes ]; then
   git -C "$root" check-ignore -q retro
-  if [ $? -eq 1 ]; then
+  ignored=$?
+  if [ "$ignored" -eq 1 ]; then
     exclude=$(git -C "$root" rev-parse --git-path info/exclude) || fail "cannot find .git/info/exclude"
     case $exclude in /*) ;; *) exclude=$root/$exclude ;; esac
     mkdir -p "$(dirname "$exclude")" && echo '/retro/' >> "$exclude" || fail "cannot write $exclude"
+  elif [ "$ignored" -gt 1 ]; then
+    echo "retro_path.sh: git check-ignore failed (exit $ignored): retro/ may not be ignored" >&2
   fi
 fi
 
