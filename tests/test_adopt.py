@@ -210,7 +210,8 @@ class ChecarTest(unittest.TestCase):
             with open(path, encoding='utf-8') as fh:
                 text = fh.read()
             with open(path, 'w', encoding='utf-8') as fh:
-                fh.write(re.sub(r'`[^`\s]*(?:/|\.md)[^`\s]*`', '`x`', text))
+                # every path word inside a backticked span, a command's included (`git diff tests/__snapshots__`)
+                fh.write(re.sub(r'`[^`\n]+`', lambda m: re.sub(r'[^`\s]*(?:/|\.md)[^`\s]*', 'x', m.group(0)), text))
         code, pares, itens = run(repo)
         self.assertIn(('links', 'OK'), pares, [it for it in itens if it['item'] == 'links'])
 
@@ -223,6 +224,21 @@ class ChecarTest(unittest.TestCase):
         link = next(it for it in itens if it['item'] == 'links')
         self.assertIn('CLAUDE.md → nowhere.sh', link['detalhe'])
         for ok in ('helper.sh', 'check.py', '~/.claude/'):
+            self.assertNotIn(ok, link['detalhe'])
+
+    def test_links_warns_on_a_path_inside_a_command(self):
+        repo = os.path.join(self.tmp, 'repo')
+        shutil.copytree(DEMO, repo)
+        self.write(repo, 'src/app.js', '//\n')
+        self.write(repo, 'CLAUDE.md', '# map\n')
+        path = os.path.join(repo, '.claude', 'profile', 'implementation.md')
+        with open(path, 'a', encoding='utf-8') as fh:
+            fh.write('Check: `node --check js/gone.js src/app.js 2> /dev/null && ls scripts/*.sh`\n')
+        _, _, itens = run(repo)
+        link = next(it for it in itens if it['item'] == 'links')
+        self.assertEqual(link['estado'], 'WARN')
+        self.assertIn('.claude/profile/implementation.md → js/gone.js', link['detalhe'])
+        for ok in ('src/app.js', '/dev/null', 'scripts/*.sh'):
             self.assertNotIn(ok, link['detalhe'])
 
     def test_agent_templates_have_frontmatter_marker_and_no_project_fact(self):

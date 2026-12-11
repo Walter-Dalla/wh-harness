@@ -256,7 +256,9 @@ class Check:
             text = read(path)
             if text is None:
                 continue
-            for tok in set(re.findall(r'`([^`\s]+)`', text)):
+            # a span with spaces (a command) is split: each word goes through the same filter as a single token
+            words = {w for span in re.findall(r'`([^`\n]+)`', text) for w in span.split()}
+            for tok in words:
                 if not re.search(r'[/\\]|\.(md|json|ya?ml|toml|sh|py|cs|ts|js|csproj|sln)$', tok) or re.search(r'[<>*$§{}|…]|^https?:|^[-./~]', tok):
                     continue
                 if tok.strip('/') in ('pending', 'retro'):  # local to the clone (gitignored): absent in a fresh one
