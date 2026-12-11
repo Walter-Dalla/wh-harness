@@ -30,6 +30,7 @@ In each consumed `.md`, what was **not** executed or remained as a finding (skip
 ## 3. Delete the executed
 
 - Executed in full: `git rm` (or `rm -r` outside git, like the plan folder once the report exists). In part: only the done items leave; the file keeps the rest.
+- A file of `.impl/<slug>/` listed under `CITED BY PENDING` (inventory of § 1) is not deleted before its cited passage is copied into the pending file that cites it.
 - An empty folder leaves; an index that pointed at the file (README, `CLAUDE.md`, "on demand") loses the line.
 - Pruning of the changelog and of the task reports by the rule of profile § Pruning.
 - Always stays: the list of profile § Permanent.
