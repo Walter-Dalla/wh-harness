@@ -512,6 +512,15 @@ class GuardFilesTest(GuardCase):
             with self.subTest(path=path):
                 self.assertPass(self.run_guard(self.event('Read', file_path=os.path.join(self.repo, path))))
 
+    def test_a_url_with_an_empty_user_is_denied(self):
+        path = os.path.join(self.repo, 'conf.yml')
+        proc = self.write(path, 'redis://:' + self.VALUE + '@cache.local:6379')
+        self.assertIn('(credentials in a URL)', self.reason(proc))
+        self.assertNotIn(self.VALUE, proc.stdout + proc.stderr)
+        for line in ('http://host:80/path', 'redis://:${REDIS_PW}@cache.local:6379', 'redis://:<value>@cache.local'):
+            with self.subTest(line=line):
+                self.assertPass(self.write(path, line))
+
 
 class GuardRangeTest(GuardCase):
     def setUp(self):

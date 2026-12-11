@@ -108,7 +108,7 @@ NO_VERIFY_WORD = re.compile(r'(?<![\w-])--no-v[a-z]*')  # `--no-verify` or a wor
 _VALUE = r'''("[^"]*"|'[^']*'|<[^>\n]*>|\{\{.*?\}\}|\$\{[^}]*\}|[^\s;,'"&)\]}]*)'''
 # Groups: the name, the separator, the value. The name stands alone (`db_password` yes, `OLDPWD` no).
 PASSWORD = re.compile(r'(?i)(?<![a-z0-9])(password|passwd|pwd)(?![a-z0-9])["\']?\s*([:=])(?!=)\s*' + _VALUE)
-URL = re.compile(r'(?i)\b[a-z][a-z0-9+.-]*://[^\s/:@]+:([^\s/@]+)@')
+URL = re.compile(r'(?i)\b[a-z][a-z0-9+.-]*://[^\s/:@]*:([^\s/@]+)@')
 PRIVATE_KEY = re.compile('-----BEGIN[ A-Z0-9]*PRIVA' + 'TE KEY-----')
 PLACEHOLDER_WORDS = {'changeme', 'example', 'password', 'secret'}
 PLACEHOLDER = re.compile(r'<.*>|\$\{.*\}|\$[A-Za-z_][A-Za-z0-9_]*|%[A-Za-z_][A-Za-z0-9_]*%|\{\{.*\}\}|\{[^{}]*\}'
