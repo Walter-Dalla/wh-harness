@@ -14,7 +14,7 @@ Every **open finding has a home**, and only one: the table in profile § Homes; 
 
 ## 1. Inventory
 
-With a `slug`, start from `python3 -I "${CLAUDE_PLUGIN_ROOT}/skills/cleanup/scripts/cleanup_inventory.py" <slug> --main <main>`: `ITEMS` (plan id × commits, or `NO COMMIT`) gives the state of the plan (executed in full, in part, untouched), `OLD PATHS` and `OLD NAMES` the `.md` files to update in § 4. What it does not see (it reads identifiers and paths: routes, constants, keys) and a run without a slug keep the manual search below.
+With a `slug`, start from `python3 -I "${CLAUDE_PLUGIN_ROOT}/skills/cleanup/scripts/cleanup_inventory.py" <slug> --main <main>`: `ITEMS` (plan id × commits, or `NO COMMIT`) gives the state of the plan (executed in full, in part, untouched), `OLD PATHS` and `OLD NAMES` the `.md` files to update in § 4, `CITED BY PENDING` the files of `.impl/<slug>/` an open pending file cites (§ 3). What it does not see (it reads identifiers and paths: routes, constants, keys) and a run without a slug keep the manual search below.
 
 - **Consumed:** the `.md` files the run read as instructions (profile § Consumed: plan and lanes, prompts, debts, prompt cited in the request). For each: executed in full, in part, or untouched (by the ids in the commits: `git log <main>..HEAD --format=%s`).
 - **Affected:** `git diff <main>...HEAD --name-status` and the symbols, files, routes, constants and keys the diff created, renamed or deleted. Each old name and each deleted path, searched in the repo's `.md` files: `git grep -n -e '<name>' -- '*.md'`.
@@ -30,6 +30,7 @@ In each consumed `.md`, what was **not** executed or remained as a finding (skip
 ## 3. Delete the executed
 
 - Executed in full: `git rm` (or `rm -r` outside git, like the plan folder once the report exists). In part: only the done items leave; the file keeps the rest.
+- A file of `.impl/<slug>/` listed under `CITED BY PENDING` (inventory of § 1) is not deleted before its cited passage is copied into the pending file that cites it.
 - An empty folder leaves; an index that pointed at the file (README, `CLAUDE.md`, "on demand") loses the line.
 - Pruning of the changelog and of the task reports by the rule of profile § Pruning.
 - Always stays: the list of profile § Permanent.
