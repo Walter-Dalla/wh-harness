@@ -241,6 +241,27 @@ class ChecarTest(unittest.TestCase):
         for ok in ('src/app.js', '/dev/null', 'scripts/*.sh'):
             self.assertNotIn(ok, link['detalhe'])
 
+    def test_guardrail_warns_without_ci_or_pre_commit(self):
+        def guardrail(root):
+            code, _, itens = run(root)
+            lines = [(it['estado'], it['detalhe']) for it in itens if it['item'] == 'guardrail']
+            self.assertEqual(len(lines), 1, lines)
+            return code, lines[0]
+        bare = os.path.join(self.tmp, 'bare')
+        os.makedirs(bare)
+        code, (state, detail) = guardrail(bare)
+        self.assertEqual(state, 'WARN')
+        self.assertIn('no CI workflow or pre-commit hook found', detail)
+        ci = os.path.join(self.tmp, 'ci')
+        self.write(ci, '.github/workflows/ci.yml', 'on: push\n')
+        ci_code, (state, detail) = guardrail(ci)
+        self.assertEqual((state, detail), ('OK', '.github/workflows/ci.yml'))
+        hook = os.path.join(self.tmp, 'hook')
+        self.write(hook, '.pre-commit-config.yaml', 'repos: []\n')
+        hook_code, (state, detail) = guardrail(hook)
+        self.assertEqual((state, detail), ('OK', '.pre-commit-config.yaml'))
+        self.assertEqual({code, ci_code, hook_code}, {1})  # never MISSING: the exit code does not change
+
     def test_agent_templates_have_frontmatter_marker_and_no_project_fact(self):
         tpl_dir = os.path.join(PLUGIN, 'skills', 'adopt', 'templates', 'agents')
         for name in os.listdir(tpl_dir):

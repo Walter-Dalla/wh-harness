@@ -220,6 +220,18 @@ class Check:
         if '.impl/' not in {l.strip() for l in exclude.splitlines()} and '.impl/' not in lines:
             self.add('WARN', 'exclude', '.impl/ not excluded yet (/wh:implementation does it once per clone)')
 
+    def guardrail(self):
+        """Any CI or pre-commit file counts; adopt writes none (the owner's)."""
+        found = sorted(os.path.relpath(f, self.root) for ext in ('yml', 'yaml')
+                       for f in glob.glob(self.p('.github', 'workflows', '*.' + ext)))
+        found += [rel for rel in ('.gitlab-ci.yml', '.pre-commit-config.yaml', '.husky/', 'lefthook.yml')
+                  if os.path.exists(self.p(rel.rstrip('/')))]
+        if found:
+            self.add('OK', 'guardrail', ', '.join(found))
+        else:
+            self.add('WARN', 'guardrail', "no CI workflow or pre-commit hook found (the owner's: a CI job that runs the suite "
+                     "and the typecheck of the profile's Commands)")
+
     def codegraph(self):
         if os.path.isfile(self.p('.codegraph', 'codegraph.db')):
             self.add('OK', 'codegraph', '.codegraph/codegraph.db')
@@ -310,6 +322,7 @@ class Check:
         self.context()
         self.settings()
         self.gitignore()
+        self.guardrail()
         self.codegraph()
         self.links()
         self.agents()
