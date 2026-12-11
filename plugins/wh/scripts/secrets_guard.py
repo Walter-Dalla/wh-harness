@@ -105,7 +105,8 @@ PLACEHOLDER = re.compile(r'<.*>|\$\{.*\}|\$[A-Za-z_][A-Za-z0-9_]*|%[A-Za-z_][A-Z
                          r'|[*xX]+|…|\.\.\.|(?i:your[-_].*)')
 # A bare value in code is a name, not a literal: an identifier, an attribute (`args.pw`), a call or a subscript.
 EXPRESSION = re.compile(r'[A-Za-z_][A-Za-z0-9_]*(\.[A-Za-z_][A-Za-z0-9_]*)+|.*[(\[].*')
-CONFIG_LINE = re.compile(r'\s*(export\s+)?[\w.-]*')  # what may precede the name on a `KEY=value` line
+# What may precede the name on a `KEY=value` line: a YAML list dash (a compose `environment:` item), `export`.
+CONFIG_LINE = re.compile(r'\s*(-\s+)?(export\s+)?[\w.-]*')
 CODE_EXTENSIONS = {'.py', '.pyi', '.js', '.mjs', '.cjs', '.ts', '.tsx', '.jsx', '.go', '.rs', '.java', '.kt', '.kts',
                    '.cs', '.fs', '.vb', '.rb', '.php', '.swift', '.c', '.h', '.cc', '.cpp', '.hpp', '.m', '.scala',
                    '.lua', '.gd', '.dart', '.ex', '.exs', '.clj', '.groovy', '.r', '.jl'}

@@ -418,6 +418,7 @@ class GuardFilesTest(GuardCase):
             ('conf.yml', PW + ': "' + self.VALUE + '"'),
             ('deploy.sh', PW.upper() + '=' + self.VALUE),
             ('app.ini', PW + ' = ' + self.VALUE),
+            ('compose.yml', '      - POSTGRES_' + PW.upper() + '=' + self.VALUE),
         ]
         for name, line in cases:
             with self.subTest(file=name, line=line):
