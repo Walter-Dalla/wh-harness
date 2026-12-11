@@ -40,6 +40,12 @@ class ShellWordsTest(unittest.TestCase):
         self.assertEqual(commands('cat > f <<EOF "x\nreport_skeleton.py y\nEOF'), [['cat', '>', 'f']])
         self.assertEqual(commands("echo 'open"), [])
 
+    def test_a_comment_ends_at_its_line(self):
+        self.assertEqual(commands("git status # don't\ngit push"), [['git', 'status'], ['git', 'push']])
+        self.assertEqual(commands('# only a comment\na;# x\nb'), [['a'], ['b']])
+        self.assertEqual(commands('echo a#b http://h/p#frag'), [['echo', 'a#b', 'http://h/p#frag']])
+        self.assertEqual(commands('echo "x # y" \'#z\''), [['echo', 'x # y', '#z']])
+
     def test_redirections_stay_words(self):
         self.assertEqual(commands('a 2>&1 | b >out'), [['a', '2', '>&', '1'], ['b', '>', 'out']])
 

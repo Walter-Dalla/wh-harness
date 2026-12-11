@@ -4,7 +4,9 @@
     commands('a && b "c d"; e | f')   # [['a'], ['b', 'c d'], ['e'], ['f']]
 
 Read with `shlex` (POSIX mode, punctuation characters, no comment characters): quotes are resolved and a quoted string
-is one word, whatever it holds. A command ends at an operator outside quotes (`;`, `&`, `&&`, `|`, `||`, `(`, `)` and
+is one word, whatever it holds. A comment, an unquoted `#` that starts a word (line start, after whitespace or an
+operator character), is dropped up to the end of its line, as the shell does; a `#` inside a word (`a#b`, a URL
+fragment) or inside quotes is text. A command ends at an operator outside quotes (`;`, `&`, `&&`, `|`, `||`, `(`, `)` and
 their runs, such as `);`) and at a newline outside quotes; a line ending in a backslash goes on in the next line.
 A redirection stays among its command's words (`2>&1` gives `2`, `>&`, `1`; `<<'EOF'` gives `<<`, `EOF`). After a
 `<<` (or `<<-`) the heredoc body is skipped up to the line that holds only the delimiter (quotes around it removed;
@@ -38,7 +40,9 @@ class _Lexer(shlex.shlex):
 
 
 def _scan(line, quote):
-    """(quote still open at the end of the line, the line ends in a backslash that continues it outside quotes)."""
+    """(the line without its comment, quote still open at its end, it ends in a backslash that continues it outside
+    quotes). A comment is an unquoted `#` that starts a word (line start, after whitespace or an operator character)
+    up to the end of the line; a `#` inside a word (`a#b`) or inside quotes is text."""
     i = 0
     while i < len(line):
         c = line[i]
@@ -47,15 +51,17 @@ def _scan(line, quote):
                 quote = None
         elif c == '\\':
             if i == len(line) - 1 and quote is None:
-                return None, True
+                return line, None, True
             i += 1
         elif quote == '"':
             if c == '"':
                 quote = None
         elif c in '\'"':
             quote = c
+        elif c == '#' and (i == 0 or line[i - 1] in ' \t();<>|&'):
+            return line[:i], None, False
         i += 1
-    return quote, False
+    return line, quote, False
 
 
 def _split(chunk, out):
@@ -97,9 +103,8 @@ def _commands(text):
     while i < len(lines):
         chunk, quote = '', None
         while i < len(lines):
-            line = lines[i]
+            line, quote, continued = _scan(lines[i], quote)
             i += 1
-            quote, continued = _scan(line, quote)
             if continued:
                 chunk += line[:-1]
                 continue
