@@ -112,12 +112,12 @@ class CdpTest(unittest.TestCase):
         self.assertEqual((code, out.splitlines()[-1]), (0, 'CDP: 1 ok, 0 failed, 0 console error(s)'))
 
     def test_a_run_outlasts_the_start_up_watchdog(self):
-        # A 1000 ms watchdog (--timeout 1000 keeps it from growing) and a step of 2500 ms: the watchdog must be gone.
+        # A 3000 ms watchdog (--timeout 3000 keeps it from growing) and a step of 4500 ms: the watchdog must be gone.
         code, out = self.drive([
             {'goto': self.url},
-            {'wait': 'new Promise(r => setTimeout(() => r(true), 2500))', 'timeout': 5000},
+            {'wait': 'new Promise(r => setTimeout(() => r(true), 4500))', 'timeout': 6000},
             {'eval': '1'},
-        ], '--timeout', '1000', env={'WH_CDP_STARTUP_MS': '1000'})
+        ], '--timeout', '3000', env={'WH_CDP_STARTUP_MS': '3000'})
         self.assertEqual(code, 0, out)
         self.assertEqual(out.splitlines()[-1], 'CDP: 3 ok, 0 failed, 0 console error(s)')
 
