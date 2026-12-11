@@ -12,12 +12,12 @@ Reads the event (`tool_name`, `tool_input`, `cwd`) from stdin. A deny is one JSO
   `sudo`, `timeout` (and its duration), `nice`, `command`, `exec`, `nohup` and `time` with their options; a `cd`
   earlier in the text is not followed (the repository stays the cwd); `bash -c`, `sh -c` and `eval` are read again
   on their inner text, as are the command substitutions the shell would run (backquotes and `$( … )`, unquoted or
-  double-quoted; never inside single quotes, a comment or a heredoc with a quoted delimiter), at most 3 levels deep. A text the parser cannot read (an
-  empty word list for a non-empty text, or the depth limit) that holds `git` and later `commit` or `push` as whole
+  double-quoted; never inside single quotes, a comment or a heredoc with a quoted delimiter), at most 3 levels
+  deep. A text the parser cannot read (an empty word list for a non-empty text, or the depth limit) that holds `git` and later `commit` or `push` as whole
   words is scanned anyway in the event's `cwd` (a push: `HEAD --not --remotes`, every remote).
   `--no-verify` (and `-n` on `commit`) is denied, as is a `-c core.hooksPath=…` before the subcommand. `commit`
-  scans what is staged when the hook runs (`gitleaks git --pre-commit --staged`): `commit -a` or `commit <paths>` stage at commit time and are not seen here;
-  the push scan catches them. `push` scans the commits on no ref of the remote (`--log-opts="<ref> --not
+  scans what is staged when the hook runs (`gitleaks git --pre-commit --staged`): `commit -a` or
+  `commit <paths>` stage at commit time and are not seen here; the push scan catches them. `push` scans the commits on no ref of the remote (`--log-opts="<ref> --not
   --remotes=<remote>"`). gitleaks exit 1 with a non-empty report = deny with `<RuleID> · <File>:<StartLine>` of at
   most 5 findings.
 - `Write` (`content`) and `Edit` (`new_string`) on a file git would track (`git check-ignore` exits 1): the first
