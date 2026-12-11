@@ -370,6 +370,18 @@ class GuardBashTest(GuardCase):
                 self.assertPass(self.bash(command))
         self.assertEqual(len(self.calls()), 3)
 
+    def test_values_attached_to_u_and_S_are_not_dash_n(self):
+        for command in ('git commit -uno -m x', 'git commit -S1n2 -m x'):
+            with self.subTest(command=command):
+                os.path.exists(self.args_file) and os.remove(self.args_file)
+                self.assertPass(self.bash(command))
+                self.assertEqual(len(self.calls()), 1)
+        os.remove(self.args_file)
+        for command in ('git commit -an', 'git commit -u --no-verify', 'git commit -u -n'):
+            with self.subTest(command=command):
+                self.assertIn('--no-verify skips the checks', self.reason(self.bash(command)))
+        self.assertEqual(self.calls(), [])
+
 
 class GuardFilesTest(GuardCase):
     def setUp(self):

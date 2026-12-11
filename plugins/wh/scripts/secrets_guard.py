@@ -96,7 +96,8 @@ RESERVED = {'if', 'then', 'elif', 'else', 'do', 'while', 'until', '!', '{'}  # w
 SHELL_ARG_OPTIONS = {'--rcfile', '--init-file'}  # long options of `bash` whose argument follows them
 GIT_ARG_OPTIONS = {'-C', '-c', '--git-dir', '--work-tree', '--namespace', '--super-prefix', '--config-env'}
 PUSH_ARG_OPTIONS = {'--repo', '-o', '--push-option', '--receive-pack', '--exec'}
-COMMIT_ARG_LETTERS = 'mFcCt'  # short options of `git commit` whose argument follows them
+COMMIT_ARG_LETTERS = 'mFcCtU'  # short options of `git commit` whose argument follows them
+COMMIT_VALUE_LETTERS = 'uS'  # short options of `git commit` that take only an attached value (`-uno`, `-S<key>`)
 RAW_GIT = re.compile(r'\bgit\b')
 NO_VERIFY_WORD = re.compile(r'(?<![\w-])--no-v[a-z]*')  # `--no-verify` or a word that may abbreviate it
 
@@ -393,6 +394,8 @@ def skips_checks(sub, rest):
             for k, letter in enumerate(w[1:]):
                 if letter == 'n':
                     return True
+                if letter in COMMIT_VALUE_LETTERS:
+                    break  # the rest of the cluster is its value; the next word is read on its own
                 if letter in COMMIT_ARG_LETTERS:
                     if k == len(w) - 2:
                         i += 1  # the argument is the next word
