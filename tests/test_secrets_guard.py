@@ -376,7 +376,7 @@ class GuardBashTest(GuardCase):
                 os.path.exists(self.args_file) and os.remove(self.args_file)
                 self.assertPass(self.bash(command))
                 self.assertEqual(len(self.calls()), 1)
-        os.remove(self.args_file)
+        os.path.exists(self.args_file) and os.remove(self.args_file)
         for command in ('git commit -an', 'git commit -u --no-verify', 'git commit -u -n'):
             with self.subTest(command=command):
                 self.assertIn('--no-verify skips the checks', self.reason(self.bash(command)))
