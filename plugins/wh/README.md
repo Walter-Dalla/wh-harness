@@ -1,6 +1,6 @@
 # wh
 
-A generic implementation harness for Claude Code. The plugin holds the procedures (skills, subagents, one hook); each project holds only its facts (commands, ports, docs, limits, glossary) in `.claude/profile/`. A skill never names a project command: it cites a section of the project's profile.
+A generic implementation harness for Claude Code. The plugin holds the procedures (skills, subagents, two hooks); each project holds only its facts (commands, ports, docs, limits, glossary) in `.claude/profile/`. A skill never names a project command: it cites a section of the project's profile.
 
 ## Install
 
@@ -23,13 +23,16 @@ Then run `/wh:adopt` at the root of a repository: it diagnoses what is missing a
 | `/wh:quick` | the light route: a label, a text or a one-line fix as one edit, one check, one commit and the PR, with no subagent; larger changes are sent to `/wh:implementation` |
 | `/wh:cleanup` | post-run cleanup of executed plans, open items, stale docs and worktrees |
 | `/wh:retro` | retrospective of a session: candidates to improve the agent's environment |
+| `/wh:secrets-audit` | audits the history and the tree of a repository for secrets, reports by severity without values and prepares the rewrite; only the owner force-pushes |
 | `/wh:start-app`, `/wh:qa-visual`, `/wh:feature-docs`, `/wh:deploy` | the rest of the lifecycle, each driven by its own profile |
 
 Subagents: `wh:impl-structure`, `wh:impl-enrich`, `wh:impl-dev`, `wh:impl-qa`, spawned by `/wh:implementation`. `/wh:adopt agents` also copies project versions of Claude Code's `Explore` and `Plan` agents into `.claude/agents/`, so they follow the repo's navigation rules (CodeGraph, glossary, feature map, certainty marks).
 
-## Hook
+## Hooks
 
 `prompt-graph` (`UserPromptSubmit`): matches the prompt against the project's glossary, feature map and CodeGraph index and adds pointers to the context. Deterministic, no LLM, no network. It runs only in a project that has `.claude/profile/context.json`, and `WH_PROMPT_GRAPH=0` turns it off for a session. Requires `python3`.
+
+The secrets guard (`PreToolUse` on `Bash`, `Write`, `Edit` and `Read`): this hook can deny a tool call. It scans a `git commit` or `git push` with gitleaks when gitleaks is installed (absent: one warning line, the call passes), refuses `--no-verify`, refuses a literal credential written to a file git would track, and refuses the read of a `.env` file. It denies only on a finding, never on its own error. It runs only in a project that has `.claude/profile/`; `WH_SECRETS_GUARD=0` turns it off for a session and `WH_ENV_READ=1` allows the `.env` read.
 
 ## Requirements
 
