@@ -17,11 +17,12 @@ SCRIPT = os.path.join(PLUGIN, 'skills', 'adopt', 'scripts', 'check.py')
 DEMO = os.path.join(ROOT, 'examples', 'demo')
 SETTINGS = {'extraKnownMarketplaces': {'wh-harness': {'source': {'source': 'github', 'repo': 'Walter-Dalla/wh-harness'}}},
             'enabledPlugins': {'wh@wh-harness': True}}
+ENV_IGNORE = '.env\n.env.*\n'  # required by check.py since pending-021-070-28
 
 
-def run(root, *extra):
+def run(root, *extra, env=None):
     p = subprocess.run([sys.executable, '-I', SCRIPT, '--root', root, '--plugin-root', PLUGIN, '--json', *extra],
-                       capture_output=True, text=True, env=dict(os.environ, WH_CACHE_DIR=tempfile.mkdtemp()))
+                       capture_output=True, text=True, env=dict(os.environ, WH_CACHE_DIR=tempfile.mkdtemp(), **(env or {})))
     return p.returncode, {(it['item'], it['estado']) for it in json.loads(p.stdout)}, json.loads(p.stdout)
 
 
@@ -118,7 +119,7 @@ class ChecarTest(unittest.TestCase):
         shutil.copytree(DEMO, repo)
         self.write(repo, 'CLAUDE.md', '# mapa\n')
         self.write(repo, '.claude/settings.json', json.dumps(SETTINGS))
-        self.write(repo, '.gitignore', '.codegraph/\n/retro/\n/pending/\n')
+        self.write(repo, '.gitignore', '.codegraph/\n/retro/\n/pending/\n' + ENV_IGNORE)
         self.copy_agents(repo)
         code, pares, _ = run(repo)
         self.assertEqual(code, 0, pares)
@@ -152,18 +153,84 @@ class ChecarTest(unittest.TestCase):
             code, _, itens = run(repo)
             return code, sorted(it['detalhe'] for it in itens if it['item'] == '.gitignore' and it['estado'] == 'MISSING')
 
-        code, missing = ignore('.codegraph/\n')
+        code, missing = ignore('.codegraph/\n' + ENV_IGNORE)
         self.assertEqual(code, 1)
         self.assertEqual(len(missing), 2, missing)
         self.assertTrue(missing[0].startswith('/pending/ not in .gitignore') and missing[1].startswith('/retro/ not in'), missing)
-        self.assertEqual(ignore('.codegraph/\nretro\npending/\n'), (0, []))  # any spelling of the folder
+        self.assertEqual(ignore('.codegraph/\nretro\npending/\n' + ENV_IGNORE), (0, []))  # any spelling of the folder
         # ignored but still tracked: the files stay in every clone until `git rm --cached`
         subprocess.run(['git', 'init', '-q', repo], check=True)
         self.write(repo, 'pending/P-001-x.md', 'x\n')
         subprocess.run(['git', '-C', repo, 'add', '-f', 'pending/P-001-x.md'], check=True)
-        code, missing = ignore('.codegraph/\n/retro/\n/pending/\n')
+        code, missing = ignore('.codegraph/\n/retro/\n/pending/\n' + ENV_IGNORE)
         self.assertEqual(code, 1)
         self.assertIn('git rm -r --cached pending', missing[0])
+
+    def test_gitignore_requires_env_and_warns_on_key_files(self):
+        repo = os.path.join(self.tmp, 'repo')
+        os.makedirs(repo)
+
+        def ignore(text):
+            self.write(repo, '.gitignore', '/retro/\n/pending/\n' + text)
+            _, _, itens = run(repo)
+            return sorted((it['estado'], it['detalhe']) for it in itens
+                          if it['item'] == '.gitignore' and ('.env' in it['detalhe'] or 'not ignored' in it['detalhe']))
+        env_missing = ('MISSING', '.env not in .gitignore (development secrets: add .env and .env.*, keep .env.example tracked)')
+        keys_all = ('WARN', 'not ignored: *.pem, *.key, .claude/settings.local.json')
+        self.assertEqual(ignore(''), [env_missing, keys_all])
+        self.assertEqual(ignore('.env\n'), [env_missing, keys_all])  # the variants too
+        self.assertEqual(ignore('.env.*\n'), [env_missing, keys_all])
+        self.assertEqual(ignore('/.env\n.env.*\n'), [('OK', '.env'), keys_all])
+        self.assertEqual(ignore('.env*\n*.pem\n'), [('OK', '.env'), ('WARN', 'not ignored: *.key, .claude/settings.local.json')])
+        self.assertEqual(ignore('.env\n/.env.*\n*.pem\n*.key\n.claude/settings.local.json\n'), [('OK', '.env')])
+
+    def test_secrets_scan_missing_clean_absent_and_never_prints_the_value(self):
+        repo = os.path.join(self.tmp, 'repo')
+        os.makedirs(os.path.join(repo, '.git'))
+        marker = 'wh' + 'MARK' + '-' + '9f3q'  # stands for a credential: never in the output
+        bin_dir = os.path.join(self.tmp, 'bin')
+        empty_dir = os.path.join(self.tmp, 'empty')
+        os.makedirs(empty_dir)
+
+        def fake(report, code):
+            """A `gitleaks` that copies `report` (None: writes nothing) to the --report-path value and exits `code`."""
+            src = os.path.join(self.tmp, 'report.json')
+            if report is not None:
+                self.write(self.tmp, 'report.json', json.dumps(report))
+            copy = 'cp "%s" "$2"; ' % src if report is not None else ''
+            where = os.path.join(self.tmp, 'where')
+            self.write(bin_dir, 'gitleaks', '#!/bin/sh\nwhile [ "$#" -gt 0 ]; do\n  if [ "$1" = --report-path ]; then echo "$2" > "%s"; %sfi\n'
+                       '  shift\ndone\nexit %d\n' % (where, copy, code))
+            os.chmod(os.path.join(bin_dir, 'gitleaks'), 0o755)
+            got = secrets({'PATH': bin_dir + os.pathsep + os.environ.get('PATH', '')})
+            if os.path.exists(where):
+                with open(where, encoding='utf-8') as fh:
+                    self.assertFalse(os.path.exists(fh.read().strip()))  # the temporary report is removed
+                os.remove(where)
+            return got
+
+        def secrets(env):
+            code, _, itens = run(repo, env=env)
+            self.assertNotIn(marker, json.dumps(itens, ensure_ascii=False))
+            return code, [(it['estado'], it['detalhe']) for it in itens if it['item'] == 'secrets']
+
+        leaks = [{'RuleID': 'generic-api-key', 'File': 'src/config.py', 'Secret': marker, 'Match': 'key=' + marker},
+                 {'RuleID': 'aws-access-token', 'File': 'deploy/env.sh', 'Secret': marker, 'Match': marker}]
+        code, lines = fake(leaks, 1)
+        self.assertEqual(code, 1)
+        self.assertEqual(lines, [('MISSING', "2 finding(s) in the history: generic-api-key src/config.py; aws-access-token deploy/env.sh "
+                                             "(the owner's: rotate each one, then /wh:secrets-audit)")])
+        self.assertEqual(fake([], 0)[1], [('OK', 'history scanned')])
+        self.assertEqual(secrets({'PATH': empty_dir})[1], [('WARN', 'gitleaks absent: the history was not scanned')])
+        self.assertEqual(fake(None, 2)[1], [('WARN', 'scan did not finish: gitleaks exit 2')])
+        self.assertEqual(fake(None, 0)[1], [('WARN', 'scan did not finish: no report')])
+        self.assertEqual(fake({'RuleID': 'x'}, 1)[1], [('WARN', 'scan did not finish: the report is not a list')])
+        # more than five findings: five pairs, then the count of the rest
+        many = [{'RuleID': 'r%d' % i, 'File': 'f%d' % i, 'Secret': marker} for i in range(7)]
+        self.assertIn('r4 f4; … 2 more (the owner', fake(many, 1)[1][0][1])
+        # not a git repository: no line
+        shutil.rmtree(os.path.join(repo, '.git'))
+        self.assertEqual(fake([], 0)[1], [])
 
     def test_agent_templates_missing_outdated_owner_and_ok(self):
         """Explore.md and Plan.md copied from skills/adopt/templates/agents/: MISSING, OUTDATED (older marker), WARN (no marker), OK."""
@@ -171,7 +238,7 @@ class ChecarTest(unittest.TestCase):
         shutil.copytree(DEMO, repo)
         self.write(repo, 'CLAUDE.md', '# map\n')
         self.write(repo, '.claude/settings.json', json.dumps(SETTINGS))
-        self.write(repo, '.gitignore', '.codegraph/\n/retro/\n/pending/\n')
+        self.write(repo, '.gitignore', '.codegraph/\n/retro/\n/pending/\n' + ENV_IGNORE)
         tpl_dir = os.path.join(PLUGIN, 'skills', 'adopt', 'templates', 'agents')
         self.assertEqual(sorted(os.listdir(tpl_dir)), ['Explore.md', 'Plan.md'])
         code, pares, itens = run(repo)
@@ -210,7 +277,8 @@ class ChecarTest(unittest.TestCase):
             with open(path, encoding='utf-8') as fh:
                 text = fh.read()
             with open(path, 'w', encoding='utf-8') as fh:
-                fh.write(re.sub(r'`[^`\s]*(?:/|\.md)[^`\s]*`', '`x`', text))
+                # every path word inside a backticked span, a command's included (`git diff tests/__snapshots__`)
+                fh.write(re.sub(r'`[^`\n]+`', lambda m: re.sub(r'[^`\s]*(?:/|\.md)[^`\s]*', 'x', m.group(0)), text))
         code, pares, itens = run(repo)
         self.assertIn(('links', 'OK'), pares, [it for it in itens if it['item'] == 'links'])
 
@@ -224,6 +292,42 @@ class ChecarTest(unittest.TestCase):
         self.assertIn('CLAUDE.md → nowhere.sh', link['detalhe'])
         for ok in ('helper.sh', 'check.py', '~/.claude/'):
             self.assertNotIn(ok, link['detalhe'])
+
+    def test_links_warns_on_a_path_inside_a_command(self):
+        repo = os.path.join(self.tmp, 'repo')
+        shutil.copytree(DEMO, repo)
+        self.write(repo, 'src/app.js', '//\n')
+        self.write(repo, 'CLAUDE.md', '# map\n')
+        path = os.path.join(repo, '.claude', 'profile', 'implementation.md')
+        with open(path, 'a', encoding='utf-8') as fh:
+            fh.write('Check: `node --check js/gone.js src/app.js 2> /dev/null && ls scripts/*.sh`\n')
+        _, _, itens = run(repo)
+        link = next(it for it in itens if it['item'] == 'links')
+        self.assertEqual(link['estado'], 'WARN')
+        self.assertIn('.claude/profile/implementation.md → js/gone.js', link['detalhe'])
+        for ok in ('src/app.js', '/dev/null', 'scripts/*.sh'):
+            self.assertNotIn(ok, link['detalhe'])
+
+    def test_guardrail_warns_without_ci_or_pre_commit(self):
+        def guardrail(root):
+            code, _, itens = run(root)
+            lines = [(it['estado'], it['detalhe']) for it in itens if it['item'] == 'guardrail']
+            self.assertEqual(len(lines), 1, lines)
+            return code, lines[0]
+        bare = os.path.join(self.tmp, 'bare')
+        os.makedirs(bare)
+        code, (state, detail) = guardrail(bare)
+        self.assertEqual(state, 'WARN')
+        self.assertIn('no CI workflow or pre-commit hook found', detail)
+        ci = os.path.join(self.tmp, 'ci')
+        self.write(ci, '.github/workflows/ci.yml', 'on: push\n')
+        ci_code, (state, detail) = guardrail(ci)
+        self.assertEqual((state, detail), ('OK', '.github/workflows/ci.yml'))
+        hook = os.path.join(self.tmp, 'hook')
+        self.write(hook, '.pre-commit-config.yaml', 'repos: []\n')
+        hook_code, (state, detail) = guardrail(hook)
+        self.assertEqual((state, detail), ('OK', '.pre-commit-config.yaml'))
+        self.assertEqual({code, ci_code, hook_code}, {1})  # never MISSING: the exit code does not change
 
     def test_agent_templates_have_frontmatter_marker_and_no_project_fact(self):
         tpl_dir = os.path.join(PLUGIN, 'skills', 'adopt', 'templates', 'agents')
