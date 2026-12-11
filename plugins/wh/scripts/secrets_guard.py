@@ -11,12 +11,12 @@ Reads the event (`tool_name`, `tool_input`, `cwd`) from stdin. A deny is one JSO
   `-C` directory, else the event's `cwd`. Leading `NAME=value` words are skipped, as are the wrappers `env`,
   `sudo`, `timeout` (and its duration), `nice`, `command`, `exec`, `nohup` and `time` with their options; a `cd`
   earlier in the text is not followed (the repository stays the cwd); `bash -c`, `sh -c` and `eval` are read again
-  on their inner text, as are the command substitutions the shell would run (backquotes and `$( … )`, unquoted or double-quoted; never inside single quotes,
-  a comment or a heredoc with a quoted delimiter), at most 3 levels deep. A text the parser cannot read (an
+  on their inner text, as are the command substitutions the shell would run (backquotes and `$( … )`, unquoted or
+  double-quoted; never inside single quotes, a comment or a heredoc with a quoted delimiter), at most 3 levels deep. A text the parser cannot read (an
   empty word list for a non-empty text, or the depth limit) that holds `git` and later `commit` or `push` as whole
   words is scanned anyway in the event's `cwd` (a push: `HEAD --not --remotes`, every remote).
-  `--no-verify` (and `-n` on `commit`) is denied, as is a `-c core.hooksPath=…` before the subcommand. `commit` scans what is staged when the hook runs
-  (`gitleaks git --pre-commit --staged`): `commit -a` or `commit <paths>` stage at commit time and are not seen here;
+  `--no-verify` (and `-n` on `commit`) is denied, as is a `-c core.hooksPath=…` before the subcommand. `commit`
+  scans what is staged when the hook runs (`gitleaks git --pre-commit --staged`): `commit -a` or `commit <paths>` stage at commit time and are not seen here;
   the push scan catches them. `push` scans the commits on no ref of the remote (`--log-opts="<ref> --not
   --remotes=<remote>"`). gitleaks exit 1 with a non-empty report = deny with `<RuleID> · <File>:<StartLine>` of at
   most 5 findings.
@@ -31,8 +31,8 @@ Silent pass: `WH_SECRETS_GUARD=0`; an event that is not a JSON object, has no ob
 field; gitleaks not on `PATH` (one stderr line: `secrets guard: gitleaks is not installed, this commit was not
 scanned`); a gitleaks run that fails, times out or leaves no list report (one stderr line); a scan that no longer
 fits in the hook's budget (one stderr line: every scan of one call shares 25 s, 5 s under the hooks.json timeout;
-`WH_SECRETS_GUARD_BUDGET=<seconds>` lowers it, for tests); any error of the guard itself (one stderr line). The guard denies only on a finding. The value of a secret is never printed: only the
-rule, the file and the line.
+`WH_SECRETS_GUARD_BUDGET=<seconds>` lowers it, for tests); any error of the guard itself (one stderr line). The
+guard denies only on a finding. The value of a secret is never printed: only the rule, the file and the line.
 
 Range mode, for the QA, the PR gate and cleanup:
 

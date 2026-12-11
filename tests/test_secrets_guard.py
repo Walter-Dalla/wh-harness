@@ -325,7 +325,8 @@ class GuardBashTest(GuardCase):
         self.assertEqual(len(lines), 2, proc.stderr)
         self.assertIn('gitleaks timed out', lines[0])
         self.assertIn('this commit was not scanned', lines[0])
-        self.assertEqual(lines[1], 'secrets guard: no time left in the hook for another scan; this push was not scanned')
+        self.assertEqual(lines[1],
+                         'secrets guard: no time left in the hook for another scan; this push was not scanned')
 
     def test_two_commands_one_scan_each(self):
         self.assertPass(self.bash('git add . && git commit -m a && git push origin main'))
@@ -513,8 +514,8 @@ class GuardRangeTest(GuardCase):
         report = json.dumps([leak('rule-a', 'x.py', 3)])
         env = dict(self.env, FAKE_GL_EXIT='1', FAKE_GL_REPORT=report)
         command = '"$0" -I "$1" --range "$2" --repo "$3" >&-'
-        proc = subprocess.run([shutil.which('bash'), '-c', command, sys.executable, SCRIPT, self.span, self.repo], env=env, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
-                              universal_newlines=True)
+        proc = subprocess.run([shutil.which('bash'), '-c', command, sys.executable, SCRIPT, self.span, self.repo],
+                              env=env, stdout=subprocess.PIPE, stderr=subprocess.PIPE, universal_newlines=True)
         self.assertEqual(proc.returncode, 1, proc.stderr)
         self.assertEqual(proc.stderr, '')
 
