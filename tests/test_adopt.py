@@ -17,6 +17,7 @@ SCRIPT = os.path.join(PLUGIN, 'skills', 'adopt', 'scripts', 'check.py')
 DEMO = os.path.join(ROOT, 'examples', 'demo')
 SETTINGS = {'extraKnownMarketplaces': {'wh-harness': {'source': {'source': 'github', 'repo': 'Walter-Dalla/wh-harness'}}},
             'enabledPlugins': {'wh@wh-harness': True}}
+ENV_IGNORE = '.env\n.env.*\n'  # required by check.py since pending-021-070-28
 
 
 def run(root, *extra):
@@ -118,7 +119,7 @@ class ChecarTest(unittest.TestCase):
         shutil.copytree(DEMO, repo)
         self.write(repo, 'CLAUDE.md', '# mapa\n')
         self.write(repo, '.claude/settings.json', json.dumps(SETTINGS))
-        self.write(repo, '.gitignore', '.codegraph/\n/retro/\n/pending/\n')
+        self.write(repo, '.gitignore', '.codegraph/\n/retro/\n/pending/\n' + ENV_IGNORE)
         self.copy_agents(repo)
         code, pares, _ = run(repo)
         self.assertEqual(code, 0, pares)
@@ -152,18 +153,36 @@ class ChecarTest(unittest.TestCase):
             code, _, itens = run(repo)
             return code, sorted(it['detalhe'] for it in itens if it['item'] == '.gitignore' and it['estado'] == 'MISSING')
 
-        code, missing = ignore('.codegraph/\n')
+        code, missing = ignore('.codegraph/\n' + ENV_IGNORE)
         self.assertEqual(code, 1)
         self.assertEqual(len(missing), 2, missing)
         self.assertTrue(missing[0].startswith('/pending/ not in .gitignore') and missing[1].startswith('/retro/ not in'), missing)
-        self.assertEqual(ignore('.codegraph/\nretro\npending/\n'), (0, []))  # any spelling of the folder
+        self.assertEqual(ignore('.codegraph/\nretro\npending/\n' + ENV_IGNORE), (0, []))  # any spelling of the folder
         # ignored but still tracked: the files stay in every clone until `git rm --cached`
         subprocess.run(['git', 'init', '-q', repo], check=True)
         self.write(repo, 'pending/P-001-x.md', 'x\n')
         subprocess.run(['git', '-C', repo, 'add', '-f', 'pending/P-001-x.md'], check=True)
-        code, missing = ignore('.codegraph/\n/retro/\n/pending/\n')
+        code, missing = ignore('.codegraph/\n/retro/\n/pending/\n' + ENV_IGNORE)
         self.assertEqual(code, 1)
         self.assertIn('git rm -r --cached pending', missing[0])
+
+    def test_gitignore_requires_env_and_warns_on_key_files(self):
+        repo = os.path.join(self.tmp, 'repo')
+        os.makedirs(repo)
+
+        def ignore(text):
+            self.write(repo, '.gitignore', '/retro/\n/pending/\n' + text)
+            _, _, itens = run(repo)
+            return sorted((it['estado'], it['detalhe']) for it in itens
+                          if it['item'] == '.gitignore' and ('.env' in it['detalhe'] or 'not ignored' in it['detalhe']))
+        env_missing = ('MISSING', '.env not in .gitignore (development secrets: add .env and .env.*, keep .env.example tracked)')
+        keys_all = ('WARN', 'not ignored: *.pem, *.key, .claude/settings.local.json')
+        self.assertEqual(ignore(''), [env_missing, keys_all])
+        self.assertEqual(ignore('.env\n'), [env_missing, keys_all])  # the variants too
+        self.assertEqual(ignore('.env.*\n'), [env_missing, keys_all])
+        self.assertEqual(ignore('/.env\n.env.*\n'), [('OK', '.env'), keys_all])
+        self.assertEqual(ignore('.env*\n*.pem\n'), [('OK', '.env'), ('WARN', 'not ignored: *.key, .claude/settings.local.json')])
+        self.assertEqual(ignore('.env\n/.env.*\n*.pem\n*.key\n.claude/settings.local.json\n'), [('OK', '.env')])
 
     def test_agent_templates_missing_outdated_owner_and_ok(self):
         """Explore.md and Plan.md copied from skills/adopt/templates/agents/: MISSING, OUTDATED (older marker), WARN (no marker), OK."""
@@ -171,7 +190,7 @@ class ChecarTest(unittest.TestCase):
         shutil.copytree(DEMO, repo)
         self.write(repo, 'CLAUDE.md', '# map\n')
         self.write(repo, '.claude/settings.json', json.dumps(SETTINGS))
-        self.write(repo, '.gitignore', '.codegraph/\n/retro/\n/pending/\n')
+        self.write(repo, '.gitignore', '.codegraph/\n/retro/\n/pending/\n' + ENV_IGNORE)
         tpl_dir = os.path.join(PLUGIN, 'skills', 'adopt', 'templates', 'agents')
         self.assertEqual(sorted(os.listdir(tpl_dir)), ['Explore.md', 'Plan.md'])
         code, pares, itens = run(repo)

@@ -216,6 +216,14 @@ class Check:
                 self.add('MISSING', '.gitignore', '%s/ is ignored but still has tracked files: git rm -r --cached %s' % (rel, rel))
             else:
                 self.add('OK', '.gitignore', '/%s/' % rel)
+        rooted = {l[1:] if l.startswith('/') else l for l in lines}  # a leading `/` allowed
+        if rooted & {'.env', '.env*'} and rooted & {'.env.*', '.env*'}:
+            self.add('OK', '.gitignore', '.env')
+        else:
+            self.add('MISSING', '.gitignore', '.env not in .gitignore (development secrets: add .env and .env.*, keep .env.example tracked)')
+        keys = [k for k in ('*.pem', '*.key', '.claude/settings.local.json') if k not in rooted]
+        if keys:
+            self.add('WARN', '.gitignore', 'not ignored: ' + ', '.join(keys))
         exclude = read(self.p('.git', 'info', 'exclude')) or ''
         if '.impl/' not in {l.strip() for l in exclude.splitlines()} and '.impl/' not in lines:
             self.add('WARN', 'exclude', '.impl/ not excluded yet (/wh:implementation does it once per clone)')
