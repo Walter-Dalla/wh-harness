@@ -325,5 +325,75 @@ class GuardFilesTest(GuardCase):
                 self.assertPass(self.run_guard(self.event('Read', file_path=os.path.join(self.repo, path))))
 
 
+class GuardRangeTest(GuardCase):
+    def setUp(self):
+        super().setUp()
+        for name in ('a', 'b'):
+            with open(os.path.join(self.repo, name), 'w') as fh:
+                fh.write(name)
+            self.git('add', name)
+            self.git('commit', '-q', '-m', name)
+        self.span = 'HEAD~1..HEAD'
+
+    def scan(self, *args, env=None, **extra):
+        return self.run_guard('', env=env, args=('--range',) + args, **extra)
+
+    def test_clean(self):
+        proc = self.scan(self.span, '--repo', self.repo)
+        self.assertEqual((proc.returncode, proc.stdout), (0, 'SECRETS CLEAN: HEAD~1..HEAD\n'))
+        call = self.calls()[0]
+        self.assertIn('--log-opts=HEAD~1..HEAD', call)
+        self.assertIn('--redact', call)
+        self.assertEqual(call[-1], self.repo)
+
+    def test_found_lists_every_finding_and_no_secret(self):
+        report = json.dumps([leak('rule-a', 'x.py', 3), leak('rule-b', 'y.py', 9)])
+        proc = self.scan(self.span, '--repo', self.repo, FAKE_GL_EXIT='1', FAKE_GL_REPORT=report)
+        self.assertEqual(proc.returncode, 1)
+        self.assertEqual(proc.stdout, 'SECRETS FOUND: rule-a · x.py:3\nSECRETS FOUND: rule-b · y.py:9\n')
+        self.assertNotIn(SECRET, proc.stdout + proc.stderr)
+
+    def test_absent(self):
+        proc = self.scan(self.span, '--repo', self.repo, env=self.env_absent)
+        self.assertEqual((proc.returncode, proc.stdout), (0, 'SECRETS SKIPPED: gitleaks absent\n'))
+
+    def test_default_repo_is_the_current_folder(self):
+        proc = subprocess.run([sys.executable, '-I', SCRIPT, '--range', self.span], env=self.env, cwd=self.repo,
+                              stdout=subprocess.PIPE, universal_newlines=True)
+        self.assertEqual((proc.returncode, proc.stdout), (0, 'SECRETS CLEAN: HEAD~1..HEAD\n'))
+
+    def test_failures_exit_2(self):
+        cases = [((self.span, '--repo', self.repo, 'extra'), 'usage'),
+                 (('nothing', '--repo', self.repo), 'is not a range'),
+                 (('HEAD~1..nope', '--repo', self.repo), 'git does not know the range'),
+                 ((self.span, '--repo', self.outside_dir()), 'is not a git repository'),
+                 ((self.span, '--repo', os.path.join(self.tmp, 'missing')), 'is not a git repository')]
+        for args, text in cases:
+            with self.subTest(args=args):
+                proc = self.scan(*args)
+                self.assertEqual(proc.returncode, 2)
+                self.assertTrue(proc.stdout.startswith('SECRETS_GUARD FAILED: '), proc.stdout)
+                self.assertIn(text, proc.stdout)
+        for extra in ({'FAKE_GL_EXIT': '3'}, {'FAKE_GL_EXIT': '1', 'FAKE_GL_REPORT': '[]'}):
+            with self.subTest(extra=extra):
+                proc = self.scan(self.span, '--repo', self.repo, **extra)
+                self.assertEqual(proc.returncode, 2)
+                self.assertTrue(proc.stdout.startswith('SECRETS_GUARD FAILED: gitleaks'), proc.stdout)
+
+    def outside_dir(self):
+        path = os.path.join(self.tmp, 'plain')
+        os.makedirs(path, exist_ok=True)
+        return path
+
+    def test_found_with_stdout_closed_still_exits_1(self):
+        report = json.dumps([leak('rule-a', 'x.py', 3)])
+        env = dict(self.env, FAKE_GL_EXIT='1', FAKE_GL_REPORT=report)
+        proc = subprocess.run([shutil.which('bash'), '-c', '"$0" -I "$1" --range "$2" --repo "$3" >&-', sys.executable, SCRIPT,
+                               self.span, self.repo], env=env, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
+                              universal_newlines=True)
+        self.assertEqual(proc.returncode, 1, proc.stderr)
+        self.assertEqual(proc.stderr, '')
+
+
 if __name__ == '__main__':
     unittest.main()

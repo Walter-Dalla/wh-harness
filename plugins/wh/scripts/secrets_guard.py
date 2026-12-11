@@ -1,4 +1,4 @@
-"""Secrets guard: a `PreToolUse` hook that denies a tool call carrying a secret.
+"""Secrets guard: a `PreToolUse` hook that denies a tool call carrying a secret, and a range scan for the scripts.
 
 Hook mode (no argument; `hooks.json` calls it only below a folder with `.claude/profile/`):
 
@@ -28,6 +28,16 @@ field; gitleaks not on `PATH` (one stderr line: `secrets guard: gitleaks is not 
 scanned`); a gitleaks run that fails, times out (25 s) or leaves no list report (one stderr line); any error of the
 guard itself (one stderr line). The guard denies only on a finding. The value of a secret is never printed: only the
 rule, the file and the line.
+
+Range mode, for the QA, the PR gate and cleanup:
+
+    secrets_guard.py --range <a>..<b> [--repo <dir>]     (<dir> defaults to .)
+
+Runs `gitleaks git --log-opts="<a>..<b>"` with the flags of the push scan and prints exactly one of:
+`SECRETS CLEAN: <a>..<b>` (exit 0); one `SECRETS FOUND: <RuleID> · <File>:<StartLine>` line per finding (exit 1);
+`SECRETS SKIPPED: gitleaks absent` (exit 0); `SECRETS_GUARD FAILED: <reason>` (exit 2: bad call, <dir> not a git
+repository, a range git does not know, gitleaks failing or timing out after 120 s). The exit never depends on a
+write succeeding (stdout closed or full). Stdlib only (and `shell_words.py` of this folder).
 """
 import json
 import os
@@ -45,6 +55,7 @@ COMMIT_SCAN = ['git', '--pre-commit', '--staged', '--redact', '--no-banner', '--
 LOG_SCAN = ['git', '--redact', '--no-banner', '--report-format', 'json']  # + --log-opts=<range>
 
 HOOK_TIMEOUT = 25
+RANGE_TIMEOUT = 120
 GIT_TIMEOUT = 5
 MAX_DEPTH = 3
 MAX_LISTED = 5
@@ -417,7 +428,44 @@ def hook():
                                                'permissionDecisionReason': reason}}, ensure_ascii=False))
 
 
+def range_mode(argv):
+    """Exit code of `--range <a>..<b> [--repo <dir>]`."""
+    def failed(reason):
+        say('SECRETS_GUARD FAILED: %s' % reason)
+        return 2
+
+    if len(argv) not in (2, 4) or argv[0] != '--range' or (len(argv) == 4 and argv[2] != '--repo'):
+        return failed('usage: secrets_guard.py --range <a>..<b> [--repo <dir>]')
+    span, repo = argv[1], argv[3] if len(argv) == 4 else '.'
+    if '..' not in span or span.startswith('-') or not span.strip('.') or any(c.isspace() for c in span):
+        return failed('%s is not a range <a>..<b>' % span)
+    probe = git(repo, 'rev-parse', '--git-dir') if os.path.isdir(repo) else None
+    if probe is None or probe.returncode != 0:
+        return failed('%s is not a git repository' % repo)
+    known = git(repo, 'rev-list', '--quiet', span, '--')
+    if known is None or known.returncode != 0:
+        return failed('git does not know the range %s' % span)
+    state, data = gitleaks(LOG_SCAN + ['--log-opts=' + span], repo, RANGE_TIMEOUT)
+    if state == 'absent':
+        say('SECRETS SKIPPED: gitleaks absent')
+        return 0
+    if state == 'error':
+        return failed(data)
+    if state == 'clean':
+        say('SECRETS CLEAN: %s' % span)
+        return 0
+    for item in data:
+        say('SECRETS FOUND: %s' % finding(item))
+    return 1
+
+
 def main(argv):
+    if argv:
+        try:
+            return range_mode(argv)
+        except Exception as exc:  # noqa: BLE001 - the exit code must still say it failed
+            say('SECRETS_GUARD FAILED: %s' % type(exc).__name__)
+            return 2
     try:
         hook()
     except Exception as exc:  # noqa: BLE001 - the guard fails open on its own errors
