@@ -290,10 +290,13 @@ def _heredoc_end(text, m):
     return n
 
 
-def _closing(text, j):
+def _closing(text, j, arithmetic=False):
     """(index after the `)` that closes a substitution whose body starts at `j`, True), or (len(text), False).
-    Parentheses inside quotes or inside a heredoc body do not count."""
+    Parentheses inside quotes or inside a heredoc body do not count. Inside an arithmetic, from a `((` (with or without
+    `$`) up to its matching `))`, a `<<` is a shift, not a heredoc; `arithmetic`: the body is one (`$(( … ))`). A
+    here-string `<<<` is one token."""
     n, level, double = len(text), 1, False
+    arith = 0 if arithmetic else None  # the level at which the open arithmetic ends
     while j < n:
         c = text[j]
         if c == '\\':
@@ -302,16 +305,22 @@ def _closing(text, j):
             double = not double
             j += 1
         elif double:
-            j = _closing(text, j + 2)[0] if text.startswith('$(', j) else j + 1
+            j = _closing(text, j + 2, text.startswith('$((', j))[0] if text.startswith('$(', j) else j + 1
         elif c == "'":
             end = text.find("'", j + 1)
             j = n if end < 0 else end + 1
-        elif text.startswith('<<', j) and not text.startswith('<<<', j):
+        elif text.startswith('<<<', j):
+            j += 3
+        elif arith is None and text.startswith('<<', j):
             m = HEREDOC.match(text, j)
             j = _heredoc_end(text, m) if m else j + 2
         else:
+            if arith is None and text.startswith('((', j):
+                arith = level
             level += {'(': 1, ')': -1}.get(c, 0)
             j += 1
+            if arith is not None and level <= arith:
+                arith = None
             if not level:
                 return j, True
     return n, False
@@ -345,7 +354,9 @@ def _substitutions(text):
         elif not double and c == '#' and (i == 0 or text[i - 1] in ' \t\n;&|()'):
             end = text.find('\n', i)
             i = n if end < 0 else end
-        elif not double and text.startswith('<<', i) and not text.startswith('<<<', i):
+        elif not double and text.startswith('<<<', i):
+            i += 3  # a here-string, one token: its second `<` opens no heredoc
+        elif not double and text.startswith('<<', i):
             m = HEREDOC.match(text, i)
             i = m.end() if m else i + 2
             if m and m.group(4) is None:  # quoted delimiter: skip the body up to its closing line
