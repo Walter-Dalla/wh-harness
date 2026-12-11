@@ -210,6 +210,26 @@ class GuardBashTest(GuardCase):
                 self.assertIn('aws-access-token', self.reason(proc))
                 self.assertEqual(len(self.calls()), 1)
 
+    def test_substitution_in_single_quotes_is_text(self):
+        """QA-guard-03: the shell runs a substitution unquoted or in double quotes, never in single quotes."""
+        quoted = 'docs: `git commit --no-verify` is refused'
+        self.assertPass(self.bash("git commit -m '%s'" % quoted))
+        self.assertEqual(len(self.calls()), 1)
+        self.assertIn('--no-verify', self.reason(self.bash('git commit -m "%s"' % quoted)))
+        os.remove(self.args_file)
+        for command in ("echo '$(git push)'", "echo 'x `git commit -m y` z'", 'echo hi # `git commit -m y`',
+                        "cat > f <<'EOF'\n`git commit --no-verify`\n$(git push)\nEOF"):
+            with self.subTest(command=command):
+                self.assertPass(self.bash(command))
+        self.assertEqual(self.calls(), [])
+        for command in ('echo "$(git push origin main)"', 'echo "a `git push` b"', 'x=$(echo "$(git push)")',
+                        'cat > f <<EOF\n$(git push)\nEOF'):
+            with self.subTest(command=command):
+                os.path.exists(self.args_file) and os.remove(self.args_file)
+                self.assertPass(self.bash(command))
+                self.assertEqual(len(self.calls()), 1)
+                self.assertIn('--not', self.calls()[0][-4])
+
     def test_unreadable_text_falls_back_to_the_raw_text(self):
         proc = self.bash('git commit -m "it\'s', **self.found(leak('r', 'f', 2)))
         self.assertIn('r · f:2', self.reason(proc))

@@ -9,8 +9,9 @@ Reads the event (`tool_name`, `tool_input`, `cwd`) from stdin. A deny is one JSO
 "permissionDecisionReason": ...}}`, exit 0; a pass is no output, exit 0. Never `updatedInput`.
 - `Bash`: every simple command (`shell_words.commands`) that is `git [options] commit|push`; repository = the last
   `-C` directory, else the event's `cwd`. Leading `NAME=value` words are skipped (also after `env`, `command`,
-  `exec`, `nohup`, `time`); `bash -c`, `sh -c` and `eval` are read again on their inner text, as are the text
-  between backquotes and a `$( … )` inside a quoted word, at most 3 levels deep. A text the parser cannot read (an
+  `exec`, `nohup`, `time`); `bash -c`, `sh -c` and `eval` are read again on their inner text, as are the command
+  substitutions the shell would run (backquotes and `$( … )`, unquoted or double-quoted; never inside single quotes,
+  a comment or a heredoc with a quoted delimiter), at most 3 levels deep. A text the parser cannot read (an
   empty word list for a non-empty text, or the depth limit) that holds `git` and later `commit` or `push` as whole
   words is scanned anyway in the event's `cwd` (a push: `HEAD --not --remotes`, every remote).
   `--no-verify` (and `-n` on `commit`) is denied. `commit` scans what is staged when the hook runs
@@ -218,17 +219,53 @@ def _git_call(words, cwd):
     return None
 
 
+HEREDOC = re.compile(r'<<(-?)\s*(?:\'([^\'\n]*)\'|"([^"\n]*)"|([^\s;&|<>()]+))')
+
+
 def _substitutions(text):
-    """The texts between backquotes and inside `$( … )` (a quoted word keeps them whole)."""
-    out = re.findall(r'`([^`]*)`', text)
-    start = text.find('$(')
-    while start >= 0:
-        level, i = 1, start + 2
-        while i < len(text) and level:
-            level += {'(': 1, ')': -1}.get(text[i], 0)
+    """The command substitutions the shell would run in `text`: the text between backquotes and inside `$( … )`,
+    unquoted or inside double quotes. Single quotes, a comment and the body of a heredoc with a quoted delimiter
+    are literal text: never read again (a commit message may quote a git command)."""
+    out, i, n, double = [], 0, len(text), False
+    while i < n:
+        c = text[i]
+        if c == '\\':
+            i += 2
+        elif c == '"':
+            double = not double
             i += 1
-        out.append(text[start + 2:i - 1 if not level else i])
-        start = text.find('$(', start + 2)
+        elif c == "'" and not double:
+            end = text.find("'", i + 1)
+            i = n if end < 0 else end + 1
+        elif c == '`':
+            end = text.find('`', i + 1)
+            out.append(text[i + 1:] if end < 0 else text[i + 1:end])
+            i = n if end < 0 else end + 1
+        elif text.startswith('$(', i) and not text.startswith('$((', i):
+            level, j = 1, i + 2
+            while j < n and level:
+                level += {'(': 1, ')': -1}.get(text[j], 0)
+                j += 1
+            out.append(text[i + 2:j - 1 if not level else j])
+            i = j
+        elif not double and c == '#' and (i == 0 or text[i - 1] in ' \t\n;&|()'):
+            end = text.find('\n', i)
+            i = n if end < 0 else end
+        elif not double and text.startswith('<<', i) and not text.startswith('<<<', i):
+            m = HEREDOC.match(text, i)
+            i = m.end() if m else i + 2
+            if m and m.group(4) is None:  # quoted delimiter: skip the body up to its closing line
+                delimiter, tabs = m.group(2) if m.group(2) is not None else m.group(3), m.group(1) == '-'
+                start = text.find('\n', i)
+                lines = text[start + 1:].split('\n') if start >= 0 else []
+                offset = start + 1
+                for line in lines:
+                    offset += len(line) + 1
+                    if (line.lstrip('\t') if tabs else line) == delimiter:
+                        break
+                i = n if start < 0 else min(offset, n)
+        else:
+            i += 1
     return out
 
 
@@ -241,9 +278,9 @@ def find_calls(text, cwd, depth, calls, unknown):
     if not found and text.strip():
         unknown.append(text)
         return
+    for inner in _substitutions(text):
+        find_calls(inner, cwd, depth + 1, calls, unknown)
     for words in found:
-        for inner in _substitutions(' '.join(words)):
-            find_calls(inner, cwd, depth + 1, calls, unknown)
         words = _skip_prefix(words)
         if not words:
             continue
