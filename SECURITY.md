@@ -18,7 +18,7 @@ You should get a first answer within 7 days. Once a fix is released, the advisor
 
 ## Scope
 
-The plugin runs shell and Python scripts a `UserPromptSubmit` hook and a `PreToolUse` hook (the secrets guard, which can deny a tool call) on the user's machine, and it drives agents that edit code and open pull requests. Reports of particular interest: command injection through file names, branch names or profile contents; a script that writes outside the repository or its worktrees; the hook leaking content it should not add to the prompt; a secret value reaching the output of the secrets guard, or a way past it that its documented limits do not name.
+The plugin runs shell and Python scripts, a `UserPromptSubmit` hook and a `PreToolUse` hook (the secrets guard, which can deny a tool call) on the user's machine, and it drives agents that edit code and open pull requests. Reports of particular interest: command injection through file names, branch names or profile contents; a script that writes outside the repository or its worktrees; the hook leaking content it should not add to the prompt; a secret value reaching the output of the secrets guard, or a way past it that its documented limits do not name.
 
 ### Trust model
 
