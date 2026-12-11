@@ -185,6 +185,15 @@ class AgentCostTest(unittest.TestCase):
         ])
         self.assertEqual(self.phase_rows(self.run_cost()), [('5 Final QA', 3), ('6 Close', 1)])
 
+    def test_final_qa_after_the_close_started_goes_back_to_final_qa(self):
+        self.put('s-1.jsonl', [
+            START,
+            req('a', 10, agent('wh:impl-enrich'), tool('Skill', skill='wh:retro')),   # phase 2, then 6 Close
+            req('b', 10, agent('wh:impl-qa', 'Mode: final')),
+            req('c', 10),
+        ])
+        self.assertEqual(self.phase_rows(self.run_cost()), [('5 Final QA', 2), ('6 Close', 1)])
+
     def test_edit_or_commit_in_a_lane_worktree_leaves_enrich(self):
         self.put('s-1.jsonl', [
             START,

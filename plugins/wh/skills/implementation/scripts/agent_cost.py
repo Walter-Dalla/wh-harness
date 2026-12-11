@@ -24,7 +24,8 @@ scripts each phase calls (`plan_state.sh check`, `merge_lane.sh`, `wave_prep.sh`
 operators, heredoc bodies: `shell_words.py`), alone or after `python3`, `bash` or `sh`; not when only named as an
 argument), the first edit or commit in an `impl-`
 worktree, the read of `CLOSE.md`, the `wh:retro`/`wh:cleanup` skills. Nothing counts before the first start.
-On a large task 3 and 4 alternate by the last marker seen: those two rows are an estimate, their sum is not.
+On a large task 3 and 4 alternate by the last marker seen: those two rows are an estimate, their sum is not. A final
+QA agent dispatched after the close started moves the run back to `5 Final QA`.
 Limits: a session resumed into a new transcript file has no start (no second table).
 Exit 0; `AGENT_COST FAILED: <reason>` and exit 2 on a bad call or a missing transcript.
 """
@@ -105,7 +106,7 @@ def phase_of(block, phase):
         elif kind == 'wh:impl-qa' and 'Mode: code' in text('prompt'):
             marks.append((4, 1, 4))
         elif kind == 'wh:impl-qa' and 'Mode: final' in text('prompt'):
-            marks.append((5, 1, 5))
+            marks.append((5, 1, 6))   # a final QA dispatched after the close started goes back to phase 5
     elif name == 'Bash':
         command = text('command')
         found = calls(command, 'plan_state.sh')
