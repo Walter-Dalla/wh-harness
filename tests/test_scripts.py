@@ -825,6 +825,38 @@ class ScriptsTest(unittest.TestCase):
         self.assertNotIn('OPEN_PR=', out)
         self.assertTrue(out.endswith('ENV OK\n'), out)
 
+    def test_impl_env_leaves_out_the_pull_request_of_its_own_run(self):
+        self.bare_remote()
+        bindir = os.path.join(self.tmp, 'bin')
+        os.makedirs(bindir)
+        fake = os.path.join(bindir, 'gh')
+
+        def fake_gh(pr_list):
+            with open(fake, 'w', encoding='utf-8') as fh:
+                fh.write('#!/usr/bin/env bash\n'
+                         '[ "$1 $2" = "repo view" ] && exit 0\n'
+                         f'if [ "$1 $2" = "pr list" ]; then {pr_list}; fi\n'
+                         'exit 1\n')
+            os.chmod(fake, 0o755)
+
+        path = bindir + ':/usr/bin:/bin'
+        fake_gh("printf '12 impl/demo\\n15 impl/other\\n'; exit 0")  # what the real one prints after the jq filter
+        code, out = run(ENV, self.repo, 'demo', '--no-pull', PATH=path)
+        self.assertEqual(code, 0, out)
+        lines = out.splitlines()
+        i = lines.index('PR_MODE=github')
+        self.assertEqual(lines[i + 1], 'OPEN_PR=15 impl/other')
+        self.assertEqual([l for l in lines if l.startswith('OPEN_PR=')], ['OPEN_PR=15 impl/other'])
+        with open(os.path.join(self.repo, '.impl', 'demo', 'env'), encoding='utf-8') as fh:
+            self.assertEqual(fh.read(), out.replace('ENV OK\n', ''))
+
+        fake_gh("printf '12 impl/demo\\n'; exit 0")  # only the run's own pull request: no line
+        code, out = run(ENV, self.repo, 'demo', '--no-pull', PATH=path)
+        self.assertEqual(code, 0, out)
+        self.assertIn('PR_MODE=github\n', out)
+        self.assertNotIn('OPEN_PR=', out)
+        self.assertTrue(out.endswith('ENV OK\n'), out)
+
     def test_scope_reads_labels_only_at_the_start_of_a_header_line(self):
         lane = self.lane('# f · demo · wave W1\n'
                          'Context: the rules, see Union: rules in `rules/a.md`.\n'

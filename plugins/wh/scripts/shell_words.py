@@ -11,7 +11,8 @@ fragment) or inside quotes is text. A command ends at an operator outside quotes
 line.
 A redirection stays among its command's words (`2>&1` gives `2`, `>&`, `1`; `<<'EOF'` gives `<<`, `EOF`). After a
 `<<` (or `<<-`) the heredoc body is skipped up to the line that holds only the delimiter (quotes around it removed;
-`<<-` also accepts leading tabs); a here-string `<<<` is only a word. A substitution `$(...)` is not parsed as one:
+`<<-` also accepts leading tabs); a here-string `<<<` is only a word. A `<<` inside an arithmetic, from a `((` (with
+or without `$`) up to its matching `))`, is a shift, not a heredoc. A substitution `$(...)` is not parsed as one:
 its parentheses are operators, so `x=$(a b)` gives `['x=$']` and `['a', 'b']`; a backquoted one stays inside its word.
 An unbalanced quote: the text is cut at its first `<<` and read once more; still unbalanced, or no `<<`, the result is
 `[]`. Empty commands are dropped; a non-string argument gives `[]`. Stdlib only; importing it has no effect.
@@ -74,13 +75,23 @@ def _split(chunk, out):
         if token is None:
             break
         words.append((token, lexer.operator))
-    i = 0
+    i, depth, arith = 0, 0, None
     while i < len(words):
         token, operator = words[i]
         i += 1
+        if operator:
+            for k, c in enumerate(token):
+                if c == '(':
+                    depth += 1
+                    if arith is None and k > 0 and token[k - 1] == '(':
+                        arith = depth - 2
+                elif c == ')':
+                    depth -= 1
+                    if arith is not None and depth <= arith:
+                        arith = None
         if not operator or token[0] in '<>' or token.startswith('&>'):
             cmd.append(token)
-            if operator and token == '<<' and i < len(words) and not words[i][1]:
+            if operator and token == '<<' and arith is None and i < len(words) and not words[i][1]:
                 delimiter = words[i][0]
                 tabs = delimiter.startswith('-')
                 if delimiter == '-' and i + 1 < len(words) and not words[i + 1][1]:
