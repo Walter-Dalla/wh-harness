@@ -352,8 +352,8 @@ const ACTORS = {
     d:{pt:{Onde:"Terminal do Claude Code",Faz:"Envia o pedido, responde às perguntas da fase 2 (AskUserQuestion) e faz o merge do PR.",Nunca:"É consultado fora da fase 2, salvo um <code>OWNER:</code> que trava uma lane."},
        en:{Where:"Claude Code terminal",Does:"Sends the request, answers the phase 2 questions (AskUserQuestion) and merges the PR.",Never:"Is consulted outside phase 2, except for an <code>OWNER:</code> that blocks a lane."}}},
   hook:{n:"prompt-graph",r:{pt:"Hook UserPromptSubmit, Python",en:"UserPromptSubmit hook, Python"},c:"--c-hook",
-    d:{pt:{Modelo:"Nenhum: determinístico, sem LLM nem rede",Onde:"<code>hooks.json</code> → <code>prompt_graph.py</code>, timeout 5 s",Faz:"Casa o prompt com glossário, features e CodeGraph e injeta ponteiros (≤ <code>max_chars</code>).",Nunca:"Bloqueia o prompt; vê o prompt de subagentes ou de skills chamadas por skills."},
-       en:{Model:"None: deterministic, no LLM and no network",Where:"<code>hooks.json</code> → <code>prompt_graph.py</code>, 5 s timeout",Does:"Matches the prompt against glossary, features and CodeGraph and injects pointers (≤ <code>max_chars</code>).",Never:"Blocks the prompt; sees the prompt of subagents or of skills called by skills."}}},
+    d:{pt:{Modelo:"Nenhum: determinístico, sem LLM nem rede",Onde:"<code>hooks.json</code> → <code>prompt_graph.py</code>, timeout 5 s",Faz:"Casa o prompt com glossário, features e CodeGraph e injeta ponteiros (≤ <code>max_chars</code>).",Nunca:"Bloqueia o prompt; vê o prompt de subagentes ou de skills chamadas por skills.","Segundo hook":"<code>PreToolUse</code> → <code>secrets_guard.py</code>: varre commits e pushes com gitleaks e recusa credenciais em arquivos rastreados (§3.6 do MANUAL)."},
+       en:{Model:"None: deterministic, no LLM and no network",Where:"<code>hooks.json</code> → <code>prompt_graph.py</code>, 5 s timeout",Does:"Matches the prompt against glossary, features and CodeGraph and injects pointers (≤ <code>max_chars</code>).",Never:"Blocks the prompt; sees the prompt of subagents or of skills called by skills.","Second hook":"<code>PreToolUse</code> → <code>secrets_guard.py</code>: scans commits and pushes with gitleaks and refuses credentials in tracked files (MANUAL §3.6)."}}},
   orch:{n:{pt:"Orquestrador",en:"Orchestrator"},r:{pt:"Sua sessão rodando a skill",en:"Your session running the skill"},c:"--c-orch",
     d:{pt:{Modelo:"O da sessão (paga 72–77% da conta)",Onde:"No clone, sempre em <code>main</code>",Faz:"Prepara o ambiente, despacha agentes, faz ponte com o dono, merge das lanes no worktree de integração, relatório e PR.",Limite:"No máximo 3 subagentes ao mesmo tempo.",Nunca:"Faz <code>git switch</code>, merge ou commit no checkout do clone."},
        en:{Model:"The session's (pays 72–77% of the bill)",Where:"In the clone, always on <code>main</code>",Does:"Sets up the environment, dispatches agents, bridges to the owner, merges the lanes in the integration worktree, writes the report and opens the PR.",Limit:"At most 3 subagents at the same time.",Never:"Runs <code>git switch</code>, merge or commit in the clone's checkout."}}},
@@ -378,7 +378,7 @@ const ACTORS = {
 const GROUPS = [
   {id:"plugin",t:{pt:"Plugin wh",en:"wh plugin"},s:{pt:"genérico, instalado por usuário",en:"generic, installed per user"},files:[
     ["hooks","plugins/wh/hooks/","hooks.json"],
-    ["pg","plugins/wh/scripts/","prompt_graph.py"],
+    ["pg","plugins/wh/scripts/","prompt_graph.py · secrets_guard.py"],
     ["skill","skills/implementation/","SKILL.md"],
     ["aux","skills/implementation/","LANES · TRIAGE · ENVIRONMENT · REPORT · CONSULT · CLOSE · PLANNED · PENDING.md"],
     ["capt","skills/","pending/SKILL.md · plan/SKILL.md"],

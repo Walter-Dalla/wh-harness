@@ -23,6 +23,9 @@ The owner's (never used by a skill): e.g. `5000`. Range for the `/wh:implementat
 ## Docs
 One per line, `path` — what it is: map (`CLAUDE.md`), layer rules that do not load on their own (`conventions.md`, `<client>/CLAUDE.md`), feature map (`docs/features/README.md`), status and debt (`FEATURES.md`), glossary, open items of the owner and of the agents, changelog, task reports, UI brief.
 
+## Secrets
+Where each development secret lives (user-secrets, an ignored `server/.env`…): the place and the variable names, never a value. The tracked files that hold placeholders only (`.env.example`, `appsettings.json`). No agent prints, copies or commits a value.
+
 ## Limits
-What no agent touches: production (URL, server, SSH), real MCPs, the owner's ports and databases, files outside the repo and the scratchpad, secrets.
+What no agent touches: production (URL, server, SSH), real MCPs, the owner's ports and databases, files outside the repo and the scratchpad, secrets (§ Secrets).
 ```

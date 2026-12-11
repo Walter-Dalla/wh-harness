@@ -31,7 +31,7 @@ The plugin is cached: after each edit run `claude plugin update wh@wh-harness` a
 - A change to a skill, an agent or the hook bumps `version` in [`plugins/wh/.claude-plugin/plugin.json`](plugins/wh/.claude-plugin/plugin.json) and updates [`docs/MANUAL.md`](docs/MANUAL.md).
 - Scripts use `bash` and the Python standard library only, with no third-party dependency.
 - New behavior comes with a test in `tests/`.
-- No personal paths (`/home/<user>`, `C:\Users`) in `plugins/`, `examples/` or `tests/`; CI rejects them.
+- No personal paths (`/home/<user>`, `C:\Users`) in `plugins/`, `examples/`, `tests/`, `docs/` or `site/`; CI rejects them.
 
 Where things live: [`docs/MANUAL.md`](docs/MANUAL.md) §1.
 

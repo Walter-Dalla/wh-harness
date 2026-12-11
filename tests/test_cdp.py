@@ -55,11 +55,14 @@ class CdpTest(unittest.TestCase):
         shutil.rmtree(cls.tmp, ignore_errors=True)
 
     @classmethod
-    def drive(cls, steps, *args):
+    def drive(cls, steps, *args, env=None):
+        """Runs cdp.mjs on `steps`; `env` adds variables to the child's environment."""
         path = os.path.join(cls.tmp, 'steps.json')
         with open(path, 'w', encoding='utf-8') as fh:
             json.dump(steps, fh)
-        p = subprocess.run(['node', CDP, path, *args], cwd=cls.tmp, capture_output=True, text=True, timeout=120)
+        child_env = {**os.environ, **env} if env else None
+        p = subprocess.run(['node', CDP, path, *args], cwd=cls.tmp, capture_output=True, text=True, timeout=120,
+                           env=child_env)
         return p.returncode, p.stdout
 
     def test_drives_the_page_measures_and_takes_screenshots(self):
@@ -107,6 +110,48 @@ class CdpTest(unittest.TestCase):
         self.assertIn('CONSOLE console.error: boom happened', out)
         code, out = self.drive(steps, '--console', 'ignore')
         self.assertEqual((code, out.splitlines()[-1]), (0, 'CDP: 1 ok, 0 failed, 0 console error(s)'))
+
+    def test_a_run_outlasts_the_start_up_watchdog(self):
+        # A 3000 ms watchdog (--timeout 3000 keeps it from growing) and a step of 4500 ms: the watchdog must be gone.
+        code, out = self.drive([
+            {'goto': self.url},
+            {'wait': 'new Promise(r => setTimeout(() => r(true), 4500))', 'timeout': 6000},
+            {'eval': '1'},
+        ], '--timeout', '3000', env={'WH_CDP_STARTUP_MS': '3000'})
+        self.assertEqual(code, 0, out)
+        self.assertEqual(out.splitlines()[-1], 'CDP: 3 ok, 0 failed, 0 console error(s)')
+
+    def test_wait_accepts_an_element_with_a_cyclic_property(self):
+        code, out = self.drive([
+            {'goto': self.url},
+            {'eval': "(() => { const e = document.querySelector('#h'); e.self = e; return 1; })()"},
+            {'wait': "document.querySelector('#h')", 'timeout': 1000},
+        ])
+        self.assertEqual(code, 0, out)
+
+    def test_wait_drops_a_final_semicolon_and_fails_at_once_on_a_syntax_error(self):
+        code, out = self.drive([{'goto': self.url}, {'wait': 'document.title;'}])
+        self.assertEqual(code, 0, out)
+        self.assertEqual(out.splitlines()[1], 'OK 2 wait document.title;')
+        code, out = self.drive([{'goto': self.url}, {'wait': 'var a = 1; a', 'timeout': 4000}])
+        self.assertEqual(code, 1, out)
+        line = out.splitlines()[1]
+        self.assertTrue(line.startswith('XX 2 wait not an expression: var a = 1; a (SyntaxError'), out)
+        self.assertNotIn(' after ', line)
+        # A SyntaxError thrown as the page runs (JSON.parse of a state not written yet) is a value to wait for.
+        code, out = self.drive([
+            {'goto': self.url},
+            {'eval': 'setTimeout(() => { window.s = JSON.stringify({ok: 1}) }, 300), 1'},
+            {'wait': 'JSON.parse(window.s || "").ok'},
+        ])
+        self.assertEqual(code, 0, out)
+
+    def test_click_with_noscroll_leaves_the_page_where_it_is(self):
+        code, out = self.drive([{'goto': self.url}, {'click': '#go', 'noScroll': True}, {'eval': 'scrollY', 'expect': 0}])
+        self.assertEqual(code, 0, out)
+        code, out = self.drive([{'goto': self.url}, {'click': '#far', 'noScroll': True, 'timeout': 300}])
+        self.assertEqual(code, 1, out)
+        self.assertIn('outside the viewport (noScroll)', out)
 
     def test_bad_calls_fail_before_the_browser_starts(self):
         for steps, args, reason in (([{'goto': 'x', 'eval': '1'}], (), 'needs exactly one of'),

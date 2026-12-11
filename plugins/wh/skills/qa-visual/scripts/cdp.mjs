@@ -9,8 +9,10 @@
 //   {"scheme": "dark"}                        prefers-color-scheme, light or dark (--scheme is the first one)
 //   {"storage": {"key": "value"}}             localStorage entries, set before the scripts of every page loaded after it
 //   {"goto": "http://127.0.0.1:5101/path"}    navigate and wait for the load event
-//   {"wait": "<js expression>"}               poll until the expression is truthy
-//   {"click": "<css selector>"}               wait for the element, scroll it into view, click its center (real mouse)
+//   {"wait": "<js expression>"}               poll until the expression is truthy (any value: an element counts; a
+//                                             final ";" is dropped; text that is not an expression fails the step at once)
+//   {"click": "<css selector>"}               wait for the element, scroll it to the center of the viewport, click its center (real mouse)
+//     "noScroll": true on a click: no scroll (a sticky header, a position check); the element must already be in view
 //   {"type": ["<css selector>", "text"]}      click the element and insert the text
 //   {"key": "Enter"}                          Enter, Tab, Escape, Backspace, ArrowUp, ArrowDown, ArrowLeft, ArrowRight
 //   {"eval": "<js expression>", "expect": v}  print the value as JSON; with "expect", fail unless it is equal to v
@@ -24,6 +26,7 @@
 // `CDP FAILED: <reason>`: bad call, bad steps file, no browser, Node without WebSocket.
 // Browser: $CHROME, else the newest ~/.cache/ms-playwright/chromium_headless_shell-*, else chromium,
 // chromium-browser or google-chrome on the PATH. A "shot" path is relative to the current directory.
+// WH_CDP_STARTUP_MS=<ms>: replaces the 15000 ms floor of the wait for the browser's debugging port (tests).
 import { spawn } from 'node:child_process';
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
 import { homedir, tmpdir } from 'node:os';
@@ -98,6 +101,15 @@ function findBrowser() {
   return die('no browser: set CHROME, or install one (npx playwright install chromium-headless-shell)');
 }
 
+/** The floor of the wait for the debugging port: WH_CDP_STARTUP_MS when set, else 15000 ms. */
+function startupFloor() {
+  const raw = process.env.WH_CDP_STARTUP_MS;
+  if (raw === undefined || raw === '') return 15000;
+  const ms = Number(raw);
+  if (!Number.isInteger(ms) || ms <= 0) die(`WH_CDP_STARTUP_MS '${raw}' is not a positive integer of milliseconds`);
+  return ms;
+}
+
 async function connect(bin, timeout) {
   const profile = mkdtempSync(join(tmpdir(), 'wh-cdp-'));
   folders.push(profile);
@@ -105,20 +117,28 @@ async function connect(bin, timeout) {
   if (!basename(bin).includes('headless-shell')) args.unshift('--headless=new');
   const browser = spawn(bin, args, { stdio: ['ignore', 'ignore', 'pipe'], detached: true });
   children.push(browser);
+  const startup = Math.max(timeout, startupFloor());
   const url = await new Promise((done) => {
     let seen = '';
-    browser.stderr.on('data', (chunk) => { seen += chunk; const hit = /DevTools listening on (ws:\S+)/.exec(seen); if (hit) done(hit[1]); });
+    // Cleared once the URL is seen: it guards the start-up only, never the steps.
+    const watchdog = setTimeout(() => die(`${bin} did not open the debugging port in ${startup} ms`), startup);
+    watchdog.unref();
+    browser.stderr.on('data', (chunk) => {
+      seen += chunk;
+      const hit = /DevTools listening on (ws:\S+)/.exec(seen);
+      if (hit) { clearTimeout(watchdog); done(hit[1]); }
+    });
     browser.on('error', (err) => die(`cannot start ${bin}: ${err.message}`));
     browser.on('exit', (code) => die(`${bin} exited (${code}) before opening the debugging port: ${short(seen.trim(), 200)}`));
-    setTimeout(() => die(`${bin} did not open the debugging port in ${Math.max(timeout, 15000)} ms`), Math.max(timeout, 15000)).unref();
   });
   browser.removeAllListeners('exit');
   const exited = new Promise((done) => browser.once('exit', done));
   const socket = new WebSocket(url);
-  await new Promise((done) => {
-    socket.addEventListener('open', done);
-    socket.addEventListener('error', () => die('the WebSocket to the browser failed'));
-  });
+  // Set by close(): from then on the socket may fail or close as the browser quits, and the verdict is already printed.
+  let closing = false;
+  socket.addEventListener('error', () => { if (!closing) die('the WebSocket to the browser failed'); });
+  socket.addEventListener('close', () => { if (!closing) die('the WebSocket to the browser closed'); });
+  await new Promise((done) => socket.addEventListener('open', done));
   let last = 0;
   const pending = new Map();
   const listeners = new Set();
@@ -155,6 +175,7 @@ async function connect(bin, timeout) {
   };
   /** Asks the browser to quit and waits for it, so nothing is still writing to its profile folder at exit. */
   const close = async () => {
+    closing = true;
     send('Browser.close').catch(() => {});
     await Promise.race([exited, sleep(2000)]);
   };
@@ -183,13 +204,16 @@ async function main() {
   };
   const setSize = (size) => { const [width, height] = size.split('x').map(Number); return page('Emulation.setDeviceMetricsOverride', { width, height, deviceScaleFactor: 1, mobile: false }); };
   const setScheme = (value) => page('Emulation.setEmulatedMedia', { features: [{ name: 'prefers-color-scheme', value }] });
-  const box = (selector, ms) => until(`(() => { const e = document.querySelector(${JSON.stringify(selector)}); if (!e) return null;
-    e.scrollIntoView({ block: 'center', inline: 'center', behavior: 'instant' }); const r = e.getBoundingClientRect();
-    return { x: r.x, y: r.y, w: r.width, h: r.height, sx: scrollX, sy: scrollY }; })()`, ms, `no element ${selector}`);
-  const click = async (selector, ms) => {
-    const b = await box(selector, ms);
+  /** Waits for the element and returns its box; it is scrolled to the center of the viewport first unless `noScroll`. */
+  const box = (selector, ms, noScroll = false) => until(`(() => { const e = document.querySelector(${JSON.stringify(selector)}); if (!e) return null;
+    ${noScroll ? '' : "e.scrollIntoView({ block: 'center', inline: 'center', behavior: 'instant' });"} const r = e.getBoundingClientRect();
+    return { x: r.x, y: r.y, w: r.width, h: r.height, sx: scrollX, sy: scrollY, vw: innerWidth, vh: innerHeight }; })()`, ms, `no element ${selector}`);
+  const click = async (selector, ms, noScroll = false) => {
+    const b = await box(selector, ms, noScroll);
     if (!b.w || !b.h) throw new Error(`element ${selector} has no size (hidden?)`);
     const at = { x: b.x + b.w / 2, y: b.y + b.h / 2 };
+    // Without the scroll, a center outside the viewport would receive the click on nothing.
+    if (noScroll && (at.x < 0 || at.y < 0 || at.x >= b.vw || at.y >= b.vh)) throw new Error(`element ${selector} is outside the viewport (noScroll)`);
     await page('Input.dispatchMouseEvent', { type: 'mouseMoved', ...at });
     await page('Input.dispatchMouseEvent', { type: 'mousePressed', button: 'left', clickCount: 1, ...at });
     await page('Input.dispatchMouseEvent', { type: 'mouseReleased', button: 'left', clickCount: 1, ...at });
@@ -210,8 +234,17 @@ async function main() {
       await loaded.promise;
       return step.goto;
     },
-    wait: async (step, ms) => { await until(step.wait, ms, `not true: ${step.wait}`); return step.wait; },
-    click: async (step, ms) => { await click(step.click, ms); return step.click; },
+    // Polls a boolean, so a value that does not serialize (an element with a cyclic property) still counts; a promise
+    // is awaited first, as before. The wrapper is compiled once before polling: text that is not an expression fails
+    // the step at once, while an error thrown as the page runs (a SyntaxError of JSON.parse included) keeps polling.
+    wait: async (step, ms) => {
+      const expression = `(async () => !!(await (${String(step.wait).replace(/[;\s]+$/, '')}\n)))()`;
+      const compiled = await page('Runtime.compileScript', { expression, sourceURL: '', persistScript: false });
+      if (compiled.exceptionDetails) throw new Error(`not an expression: ${step.wait} (${(compiled.exceptionDetails.exception?.description ?? compiled.exceptionDetails.text).split('\n')[0]})`);
+      await until(expression, ms, `not true: ${step.wait}`);
+      return step.wait;
+    },
+    click: async (step, ms) => { await click(step.click, ms, step.noScroll === true); return step.click; },
     type: async (step, ms) => {
       const [selector, text] = Array.isArray(step.type) ? step.type : [];
       if (typeof selector !== 'string' || typeof text !== 'string') throw new Error('"type" is ["<selector>", "<text>"]');

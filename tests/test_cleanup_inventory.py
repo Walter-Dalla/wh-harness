@@ -72,21 +72,36 @@ class CleanupInventoryTest(unittest.TestCase):
 
     def block(self, lines, heading):
         start = lines.index(heading) + 1
-        heads = ('ITEMS', 'COMMITS WITHOUT ITEM', 'OLD PATHS', 'OLD NAMES')
+        heads = ('ITEMS', 'COMMITS WITHOUT ITEM', 'OLD PATHS', 'OLD NAMES', 'CITED BY PENDING')
         end = next((i for i in range(start, len(lines)) if lines[i] in heads), len(lines))
         return lines[start:end]
 
     def test_inventory_blocks(self):
         code, lines = self.run_script('demo')
         self.assertEqual(code, 0, lines)
-        heads = ['ITEMS', 'COMMITS WITHOUT ITEM', 'OLD PATHS', 'OLD NAMES']
+        heads = ['ITEMS', 'COMMITS WITHOUT ITEM', 'OLD PATHS', 'OLD NAMES', 'CITED BY PENDING']
         self.assertEqual([line for line in lines if line in heads], heads)
+        self.assertEqual(self.block(lines, 'CITED BY PENDING'), ['—'])  # no pending/ folder
         self.assertEqual(self.block(lines, 'ITEMS'),
                          ['demo-1 · 1 commit(s) · %s' % self.short('impl/demo~1'), 'demo-2 · NO COMMIT'])
         self.assertEqual(self.block(lines, 'COMMITS WITHOUT ITEM'), ['%s chore: x' % self.short('impl/demo')])
         self.assertEqual(self.block(lines, 'OLD PATHS'),
                          ['src/gone.py (D) · docs/guide.md:4', 'src/old.py (R → src/new.py) · not cited'])
         self.assertEqual(self.block(lines, 'OLD NAMES'), ['legacy_total · docs/guide.md:3'])
+
+    def test_cited_by_pending(self):
+        self.write('pending/P-001-open.md', '---\nid: P-001\nstatus: open\n---\nSee `.impl/demo/ANALYSIS.md`, '
+                                            'and .impl/demo/qa/a.md.\n')
+        self.write('pending/P-002-done.md', '---\nid: P-002\nstatus: done\n---\nSee `.impl/demo/ANALYSIS.md`.\n')
+        self.write('pending/P-003-other.md', '---\nid: P-003\nstatus: open\n---\nSee `.impl/demo2/ANALYSIS.md` '
+                                             'and `.impl/other/demo/x.md`.\n')
+        code, lines = self.run_script('demo')
+        self.assertEqual(code, 0, lines)
+        self.assertEqual(lines[-3:], ['CITED BY PENDING', '.impl/demo/ANALYSIS.md ← P-001-open.md',
+                                      '.impl/demo/qa/a.md ← P-001-open.md'])
+        os.remove(os.path.join(self.repo, 'pending', 'P-001-open.md'))
+        code, lines = self.run_script('demo')
+        self.assertEqual(lines[-2:], ['CITED BY PENDING', '—'])
 
     def test_missing_plan_still_runs(self):
         code, lines = self.run_script('demo', '--plan', os.path.join(self.tmp, 'nope.md'))

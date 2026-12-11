@@ -15,7 +15,7 @@ The retro is written in **English**, whatever the language of the session, and i
 
 1. Look for candidates in these categories, each with its evidence (what happened, command or file):
    - **Navigation:** it took long to find a file or a dependency hidden across files. Proposal: a navigation pointer (`CLAUDE.md`/`AGENTS.md`, profile `_common § Navigation`, index).
-   - **Automatic check:** an error lint, typecheck, a test or a file linter would catch. First read the check the repo already has (`package.json`, build, CI): an existing check turned off or broken is the finding, not a reinvention. A repo with no guardrail (neither pre-commit nor CI running lint/typecheck/tests) is a finding by itself.
+   - **Automatic check:** an error lint, typecheck, a test or a file linter would catch. First read the check the repo already has (`package.json`, build, CI): an existing check turned off or broken is the finding, not a reinvention. A repo with no guardrail (neither pre-commit nor CI running lint/typecheck/tests) is a finding by itself. In a `/wh:implementation` run only the orchestrator's retro reports it; a lane or QA retro skips it.
    - **Code standard:** a rule the code QA should enforce, or an existing rule to remove or clarify. A **mechanical** violation (syntactic pattern, banned API, import form, file location) becomes a deterministic check (rule in the repo's linter, pre-commit, CI job), never text. Rule text only for judgment (consistency across files, "looks like its neighbor").
    - **Steering doc:** an instruction in `CLAUDE.md`/`AGENTS.md` (repo or global) that should be a check or a QA rule; a file that is too large.
    - **Tool economy:** an expensive call that could be shorter; a CLI or MCP that burns too many tokens.

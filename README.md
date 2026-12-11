@@ -8,10 +8,12 @@
 
 It works in any repository because it keeps two things apart:
 
-- **Procedures** live in the plugin: skills, subagents and one hook. They never name a project command.
+- **Procedures** live in the plugin: skills, subagents and two hooks. They never name a project command.
 - **Facts** live in your project: build and test commands, ports, docs, limits and glossary, in `.claude/profile/`.
 
 The same `/wh:implementation` drives a .NET + Godot game, a Node API or a Python CLI with no project-specific text in the skill.
+
+The profile commands and the plan's acceptance commands run as code on your machine: adopt the harness only in repositories you trust (`SECURITY.md`, Trust model).
 
 **Documentation:** <https://walter-dalla.github.io/wh-harness/> (interactive walkthrough of the flow) · [`docs/MANUAL.md`](docs/MANUAL.md) (full technical manual)
 
@@ -77,9 +79,10 @@ In a new Claude Code session at the root of your repository:
 | `/wh:retro` | Retrospective of a session: candidates to improve the agent's environment, nothing applied |
 | `/wh:qa-visual` | Drives the real product against an isolated service, reads screenshots, writes a bug report |
 | `/wh:feature-docs` | Keeps a feature map (index + one file per feature) in sync with the code |
+| `/wh:secrets-audit` | Audits the repository's history and tree for secrets, reports by severity without values and prepares the rewrite; only you force-push |
 | `/wh:start-app`, `/wh:deploy` | Run the app and publish it, each from its own profile |
 
-The plugin also ships four subagents used by `/wh:implementation` (`wh:impl-structure`, `wh:impl-enrich`, `wh:impl-dev`, `wh:impl-qa`) and `prompt-graph`, a deterministic `UserPromptSubmit` hook (no LLM, no network) that adds pointers from your glossary, feature map and CodeGraph index to each prompt. The hook runs only in a project that has `.claude/profile/context.json`.
+The plugin also ships four subagents used by `/wh:implementation` (`wh:impl-structure`, `wh:impl-enrich`, `wh:impl-dev`, `wh:impl-qa`) and `prompt-graph`, a deterministic `UserPromptSubmit` hook (no LLM, no network) that adds pointers from your glossary, feature map and CodeGraph index to each prompt. The hook runs only in a project that has `.claude/profile/context.json`. A second hook, the secrets guard (`PreToolUse`), scans commits and pushes with gitleaks when it is installed, refuses a literal credential written to a file git would track and the read of a `.env` file; it runs only in a project that has `.claude/profile/`, never blocks on its own error and is turned off with `WH_SECRETS_GUARD=0`.
 
 ## How it works
 

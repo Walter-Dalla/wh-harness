@@ -1,10 +1,10 @@
 # Test drive 2 · calculadora, large task · 2026-11-06
 
-Second end-to-end run of `/wh:implementation`, now on plugin `wh` 0.6.0 (uncommitted working tree, Claude Code 2.1.319), to cover what the 2026-10-28 test drive did not exercise: `impl-dev` lanes in worktrees, `BOARD.md`, `progress/`, `scope.sh`, queries, code QA per lane. One headless run (`run.sh 3 … --permission-mode bypassPermissions --dangerously-skip-permissions --model opus`) in `/home/walter/calc-harness-test`, from `main` (f846fe2), local bare remote, no owner.
+Second end-to-end run of `/wh:implementation`, now on plugin `wh` 0.6.0 (uncommitted working tree, Claude Code 2.1.319), to cover what the 2026-10-28 test drive did not exercise: `impl-dev` lanes in worktrees, `BOARD.md`, `progress/`, `scope.sh`, queries, code QA per lane. One headless run (`run.sh 3 … --permission-mode bypassPermissions --dangerously-skip-permissions --model opus`) in `<home>/calc-harness-test`, from `main` (f846fe2), local bare remote, no owner.
 
 Request: expression parser (precedence, parentheses, unary minus), history in a JSON file with a `history` subcommand, CLI accepting the whole expression, tests; with "Triage: large" in the request, to force lanes.
 
-Logs (outside git): `/home/walter/calc-harness-logs/run-3/` (`session.jsonl`, `events.jsonl`, `impl-snapshot/`, `git/`, `analysis.txt`). Report the harness wrote: `calc-harness-test/docs/relatorios/2026-11-06-expr-hist.md`.
+Logs (outside git): `<home>/calc-harness-logs/run-3/` (`session.jsonl`, `events.jsonl`, `impl-snapshot/`, `git/`, `analysis.txt`). Report the harness wrote: `calc-harness-test/docs/relatorios/2026-11-06-expr-hist.md`.
 
 | Result | Time | Cost | Commits | Tests | Subagents |
 |---|---|---|---|---|---|

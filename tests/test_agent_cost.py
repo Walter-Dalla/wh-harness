@@ -185,6 +185,15 @@ class AgentCostTest(unittest.TestCase):
         ])
         self.assertEqual(self.phase_rows(self.run_cost()), [('5 Final QA', 3), ('6 Close', 1)])
 
+    def test_final_qa_after_the_close_started_goes_back_to_final_qa(self):
+        self.put('s-1.jsonl', [
+            START,
+            req('a', 10, agent('wh:impl-enrich'), tool('Skill', skill='wh:retro')),   # phase 2, then 6 Close
+            req('b', 10, agent('wh:impl-qa', 'Mode: final')),
+            req('c', 10),
+        ])
+        self.assertEqual(self.phase_rows(self.run_cost()), [('5 Final QA', 2), ('6 Close', 1)])
+
     def test_edit_or_commit_in_a_lane_worktree_leaves_enrich(self):
         self.put('s-1.jsonl', [
             START,
@@ -232,6 +241,16 @@ class AgentCostTest(unittest.TestCase):
             req('h', 10, bash('grep -n x plugins/wh/skills/implementation/scripts/wave_prep.sh | cut -c1-9')),
         ])
         self.assertEqual(self.phase_rows(self.run_cost()), [('3 Execute', 6), ('4 Code QA', 2)])
+
+    def test_script_named_inside_quotes_a_regex_or_a_heredoc_is_no_marker(self):
+        self.put('s-1.jsonl', [
+            START,
+            req('a', 10, agent('wh:impl-dev')),
+            req('b', 10, bash('git commit -m "fix the marker (agent_cost.py)"')),
+            req('c', 10, bash("grep -nE 'wave_prep.sh|merge_lane.sh|x' f")),
+            req('d', 10, bash("cat > f <<'EOF'\nreport_skeleton.py demo --out x\nmerge_lane.sh it's\nEOF")),
+        ])
+        self.assertEqual(self.phase_rows(self.run_cost()), [('3 Execute', 4)])
 
     def test_each_call_form_is_a_marker(self):
         forms = [   # each runs right after a wh:impl-enrich request (phase 2)

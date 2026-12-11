@@ -1,17 +1,22 @@
 #!/usr/bin/env python3
-"""Inventory of a /wh:implementation run for /wh:cleanup: plan items x commits, old paths and old names cited in *.md.
+"""Inventory of a /wh:implementation run for /wh:cleanup: plan items x commits, old paths and old names cited in *.md,
+and the run's .impl files an open pending file still cites.
 
     cleanup_inventory.py <slug> [--root <dir>] [--main <branch>] [--ref <ref>] [--plan <path>]
 
 Defaults: `--root .`, `--main main`, `--ref impl/<slug>`, `--plan <root>/.impl/<slug>/PLAN.md`. Everything but the
-plan is read from git objects at `<ref>` (no checkout). Four blocks, in this order, each heading always printed and
-`—` on a block with nothing:
+plan and the pending files is read from git objects at `<ref>` (no checkout). Five blocks, in this order, each
+heading always printed and `—` on a block with nothing:
 
     ITEMS                 `<id> · <n> commit(s) · <short hashes>` or `<id> · NO COMMIT`, in plan order
     COMMITS WITHOUT ITEM  `<short hash> <subject>` of the non-merge commits of <main>..<ref> citing no plan id
     OLD PATHS             `<path> (D | R → <new path>) · <file.md>:<line> …` or `· not cited`
     OLD NAMES             `<name> · <file.md>:<line> …`, identifiers of removed non-.md lines that no tracked
                           non-.md file at <ref> holds any more and some *.md at <ref> still cites, sorted by name
+    CITED BY PENDING      `<.impl path> ← <pending file name>`, one per path under `.impl/<slug>/` that a
+                          `P-*.md` of `<root>/pending/` whose first 10 lines say `status: open` cites (read from
+                          disk; no `pending/` folder = `—`), by file name then path. The script still deletes
+                          nothing: /wh:cleanup and phase 6 read this block before removing `.impl/<slug>/`.
 
 Plan ids are the first cells `<letters, digits, - or _>-<number>` of the plan table rows; a commit counts for every
 id that appears as a whole word in its subject. Exit 0 after printing; `CLEANUP_INVENTORY FAILED: <reason>` and
@@ -25,6 +30,8 @@ import sys
 ROW = re.compile(r'^\|\s*([A-Za-z0-9_-]+-\d+)\s*\|')
 NAME = re.compile(r'[A-Za-z_][A-Za-z0-9_]{3,}')
 WORD = re.compile(r'[A-Za-z0-9_]+')
+PENDING = re.compile(r'^P-.*\.md$')
+OPEN = re.compile(r'^status:\s*open\s*$')
 OPTIONS = ('--root', '--main', '--ref', '--plan')
 
 
@@ -187,6 +194,27 @@ def names_block(root, ref, span):
     return lines
 
 
+def pending_block(root, slug):
+    """The `.impl/<slug>/` paths each open pending file of `<root>/pending/` cites."""
+    lines = ['CITED BY PENDING']
+    folder = os.path.join(root, 'pending')
+    cite = re.compile(r'(?<![\w.-])\.impl/' + re.escape(slug) + r'/[^\s`\'"()\[\]<>,;|]*')
+    names = sorted(n for n in os.listdir(folder) if PENDING.match(n)) if os.path.isdir(folder) else []
+    for name in names:
+        try:
+            with open(os.path.join(folder, name), encoding='utf-8', errors='replace') as fh:
+                text = fh.read()
+        except OSError:
+            continue
+        if not any(OPEN.match(line) for line in text.splitlines()[:10]):
+            continue
+        for path in sorted({m.group(0).rstrip('.:') for m in cite.finditer(text)}):
+            lines.append('%s ← %s' % (path, name))
+    if len(lines) == 1:
+        lines.append('—')
+    return lines
+
+
 def main(argv):
     try:
         slug, opts = parse_args(argv)
@@ -202,7 +230,8 @@ def main(argv):
         log = git(root, 'log', '--no-color', '--no-merges', '--reverse', '--format=%h %s', '%s..%s' % (main_branch, ref))
         commits = [tuple(line.split(' ', 1)) if ' ' in line else (line, '') for line in log.splitlines()]
         span = '%s...%s' % (main_branch, ref)
-        out = items_block(plan_ids(plan), plan, commits) + paths_block(root, ref, span) + names_block(root, ref, span)
+        out = (items_block(plan_ids(plan), plan, commits) + paths_block(root, ref, span)
+               + names_block(root, ref, span) + pending_block(root, slug))
     except Failed as exc:
         print('CLEANUP_INVENTORY FAILED: %s' % exc)
         return 2

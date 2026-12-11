@@ -3,15 +3,20 @@ on:
   push:
     branches: [main]
   pull_request:
+permissions:
+  contents: read
 jobs:
   test:
     runs-on: ubuntu-latest
+    env:
+      # Bumped by hand, with the plugin version, when the validator is expected to change.
+      CLAUDE_CODE_VERSION: "2.1.341"
     strategy:
       matrix:
         python: ["3.11", "3.13"]
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-python@v5
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065 # v5
         with:
           python-version: ${{ matrix.python }}
       - name: Unit tests
@@ -27,7 +32,7 @@ jobs:
           python -m json.tool plugins/wh/hooks/hooks.json > /dev/null
       - name: Plugin and marketplace pass claude plugin validate
         run: |
-          npm install -g @anthropic-ai/claude-code
+          npm install -g @anthropic-ai/claude-code@${CLAUDE_CODE_VERSION}
           claude plugin validate ./plugins/wh --strict
           claude plugin validate . --strict
       - name: Every skill has frontmatter name and description
@@ -36,4 +41,4 @@ jobs:
             head -5 "$f" | grep -q '^name:' && head -8 "$f" | grep -q '^description:' || { echo "bad frontmatter: $f"; exit 1; }
           done
       - name: No personal paths
-        run: "! grep -rnIE --exclude-dir=__pycache__ '/home/[a-z]+|C:\\\\Users' plugins examples tests"
+        run: "! grep -rnIE --exclude-dir=__pycache__ '/home/[a-z]+|C:\\\\Users' plugins examples tests docs site"

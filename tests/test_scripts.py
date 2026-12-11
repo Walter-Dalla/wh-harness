@@ -290,7 +290,7 @@ class ScriptsTest(unittest.TestCase):
         self.assertEqual(env['PROFILE'], 'missing')
         self.assertEqual(env['INTWT'], os.path.join(os.path.realpath(self.repo), '.claude', 'worktrees', 'impl-demo'))
         self.assertEqual(git(env['INTWT'], 'branch', '--show-current'), 'impl/demo')
-        for sub in ('qa', 'retros', 'progress', 'acceptance', 'agent_chat'):
+        for sub in ('qa', 'retros', 'progress', 'acceptance', 'agent_chat', 'proto'):
             self.assertTrue(os.path.isdir(os.path.join(self.repo, '.impl', 'demo', sub)), sub)
         self.assertTrue(os.path.isfile(env['BOARD']))
         with open(os.path.join(self.repo, '.git', 'info', 'exclude'), encoding='utf-8') as fh:
@@ -763,6 +763,203 @@ class ScriptsTest(unittest.TestCase):
         self.assertIn('.lock is held', out)
         self.assertEqual(len([n for n in os.listdir(chat) if n.endswith('.md')]), 8)
         self.assertTrue(os.path.isfile(os.path.join(chat, '.lock')))
+
+    def test_retro_path_warns_when_check_ignore_fails(self):
+        retro = os.path.join(ROOT, 'plugins', 'wh', 'skills', 'retro', 'scripts', 'retro_path.sh')
+        real_git = shutil.which('git')
+        bindir = os.path.join(self.tmp, 'bin')
+        os.makedirs(bindir)
+        fake = os.path.join(bindir, 'git')
+        with open(fake, 'w', encoding='utf-8') as fh:  # exit 128 for check-ignore, the real git otherwise
+            fh.write('#!/usr/bin/env bash\n'
+                     'for a in "$@"; do [ "$a" = check-ignore ] && exit 128; done\n'
+                     f'exec {real_git} "$@"\n')
+        os.chmod(fake, 0o755)
+        p = subprocess.run(['bash', retro], cwd=self.repo, capture_output=True, text=True,
+                           env=dict(GIT_ENV, PATH=bindir + os.pathsep + os.environ.get('PATH', '')))
+        self.assertEqual(p.returncode, 0, p.stdout + p.stderr)
+        real = os.path.realpath(self.repo)
+        self.assertRegex(p.stdout, '^' + re.escape(real) + r'/retro/\d{4}-\d\d-\d\d-\d{6}\.md\n$')
+        self.assertIn('git check-ignore failed (exit 128)', p.stderr)
+        exclude = os.path.join(self.repo, '.git', 'info', 'exclude')
+        lines = []
+        if os.path.exists(exclude):
+            with open(exclude, encoding='utf-8') as fh:
+                lines = fh.read().splitlines()
+        self.assertNotIn('/retro/', lines)
+
+    def test_impl_env_lists_open_impl_prs(self):
+        self.bare_remote()
+        bindir = os.path.join(self.tmp, 'bin')
+        os.makedirs(bindir)
+        fake = os.path.join(bindir, 'gh')
+        calls = os.path.join(self.tmp, 'gh-calls')
+
+        def fake_gh(pr_list):
+            with open(fake, 'w', encoding='utf-8') as fh:
+                fh.write('#!/usr/bin/env bash\n'
+                         '[ "$1 $2" = "repo view" ] && exit 0\n'
+                         f'if [ "$1 $2" = "pr list" ]; then printf \'%s\\n\' "$*" >> {calls}; {pr_list}; fi\n'
+                         'exit 1\n')
+            os.chmod(fake, 0o755)
+
+        path = bindir + ':/usr/bin:/bin'
+        fake_gh("printf '12 impl/site\\n15 impl/other\\n'; exit 0")  # what the real one prints after the jq filter
+        code, out = run(ENV, self.repo, 'demo', '--no-pull', PATH=path)
+        self.assertEqual(code, 0, out)
+        lines = out.splitlines()
+        i = lines.index('PR_MODE=github')
+        self.assertEqual(lines[i + 1:i + 3], ['OPEN_PR=12 impl/site', 'OPEN_PR=15 impl/other'])
+        self.assertEqual(len([l for l in lines if l.startswith('OPEN_PR=')]), 2)
+        with open(os.path.join(self.repo, '.impl', 'demo', 'env'), encoding='utf-8') as fh:
+            self.assertEqual(fh.read(), out.replace('ENV OK\n', ''))
+        with open(calls, encoding='utf-8') as fh:
+            call = fh.read()
+        self.assertIn('--state open', call)
+        self.assertIn('startswith("impl/")', call)  # the filter on impl/ heads is in the call
+
+        fake_gh('exit 1')  # a failing gh pr list: no line, never ENV FAILED
+        code, out = run(ENV, self.repo, 'demo', '--no-pull', PATH=path)
+        self.assertEqual(code, 0, out)
+        self.assertIn('PR_MODE=github\n', out)
+        self.assertNotIn('OPEN_PR=', out)
+        self.assertTrue(out.endswith('ENV OK\n'), out)
+
+    def test_impl_env_leaves_out_the_pull_request_of_its_own_run(self):
+        self.bare_remote()
+        bindir = os.path.join(self.tmp, 'bin')
+        os.makedirs(bindir)
+        fake = os.path.join(bindir, 'gh')
+
+        def fake_gh(pr_list):
+            with open(fake, 'w', encoding='utf-8') as fh:
+                fh.write('#!/usr/bin/env bash\n'
+                         '[ "$1 $2" = "repo view" ] && exit 0\n'
+                         f'if [ "$1 $2" = "pr list" ]; then {pr_list}; fi\n'
+                         'exit 1\n')
+            os.chmod(fake, 0o755)
+
+        path = bindir + ':/usr/bin:/bin'
+        fake_gh("printf '12 impl/demo\\n15 impl/other\\n'; exit 0")  # what the real one prints after the jq filter
+        code, out = run(ENV, self.repo, 'demo', '--no-pull', PATH=path)
+        self.assertEqual(code, 0, out)
+        lines = out.splitlines()
+        i = lines.index('PR_MODE=github')
+        self.assertEqual(lines[i + 1], 'OPEN_PR=15 impl/other')
+        self.assertEqual([l for l in lines if l.startswith('OPEN_PR=')], ['OPEN_PR=15 impl/other'])
+        with open(os.path.join(self.repo, '.impl', 'demo', 'env'), encoding='utf-8') as fh:
+            self.assertEqual(fh.read(), out.replace('ENV OK\n', ''))
+
+        fake_gh("printf '12 impl/demo\\n'; exit 0")  # only the run's own pull request: no line
+        code, out = run(ENV, self.repo, 'demo', '--no-pull', PATH=path)
+        self.assertEqual(code, 0, out)
+        self.assertIn('PR_MODE=github\n', out)
+        self.assertNotIn('OPEN_PR=', out)
+        self.assertTrue(out.endswith('ENV OK\n'), out)
+
+    def test_scope_reads_labels_only_at_the_start_of_a_header_line(self):
+        lane = self.lane('# f · demo · wave W1\n'
+                         'Context: the rules, see Union: rules in `rules/a.md`.\n'
+                         'Owns: `src/*`.\n'
+                         'May touch the minimum of: `other/*`.\n'
+                         'Pair: the May touch of `pair/b.md`.\n'
+                         '## demo-1 · item · internal\n')
+        for f in ('src/a.cs', 'rules/a.md', 'other/b.cs', 'pair/b.md'):
+            self.write(f)
+        self.commit_all()
+        code, out = run(SCOPE, self.repo, '--classify', lane, self.base)
+        self.assertEqual(code, 0, out)
+        self.assertEqual(sorted(out.splitlines()),
+                         ['MAY: other/b.cs', 'OUTSIDE: pair/b.md', 'OUTSIDE: rules/a.md', 'OWN: src/a.cs'])
+
+    def test_scope_names_an_outside_path_cited_below_the_header(self):
+        lane = self.lane('# f · demo · wave W1\n'
+                         'Context: the rules of `rules/a.md`.\n'
+                         'Owns: `src/*`.\n'
+                         '## demo-1 · item · internal\n'
+                         'Also edit `docs/guide.md`.\n'
+                         '## Orchestrator note\n'
+                         'And `notes/`.\n')
+        for f in ('src/a.cs', 'docs/guide.md', 'notes/n.md', 'rules/a.md', 'stray.txt'):
+            self.write(f)
+        self.commit_all()
+        code, out = run(SCOPE, self.repo, lane, self.base)
+        self.assertEqual(code, 1, out)
+        self.assertEqual(sorted(out.splitlines()), [
+            'OUTSIDE: docs/guide.md (cited below the header: move it to the May touch line)',
+            'OUTSIDE: notes/n.md (cited below the header: move it to the May touch line)',
+            'OUTSIDE: rules/a.md',  # cited only in the header's prose
+            'OUTSIDE: stray.txt'])
+        code, out = run(SCOPE, self.repo, '--classify', lane, self.base)
+        self.assertIn('OUTSIDE: docs/guide.md\n', out)  # --classify keeps its format
+
+    def test_every_runnable_script_is_executable_in_the_index(self):
+        try:
+            p = subprocess.run(['git', 'ls-files', '-s', '--', 'plugins/wh/skills'], cwd=ROOT,
+                               capture_output=True, text=True)
+        except OSError:
+            self.skipTest('git is not installed')
+        if p.returncode != 0:
+            self.skipTest('the tests do not run inside a git checkout')
+        script = re.compile(r'^plugins/wh/skills/[^/]+/scripts/[^/]+\.sh$')
+        modes = {}
+        for line in p.stdout.splitlines():
+            meta, path = line.split('\t', 1)
+            if script.match(path) and not path.endswith('/lane_scope_lib.sh'):  # the lib is sourced, never run
+                modes[path] = meta.split()[0]
+        self.assertTrue(modes, p.stdout)
+        self.assertEqual({path: mode for path, mode in modes.items() if mode != '100755'}, {})
+
+    def test_scripts_that_need_bash_4_say_so(self):
+        bash4 = re.compile(r'\b(mapfile|readarray)\b|\bdeclare\s+-[A-Za-z]*A'
+                           r'|\$\{[#!]?[A-Za-z_][A-Za-z0-9_]*(\[[^]]*\])?(\^\^|,,|\^|,)')
+        skills = os.path.join(ROOT, 'plugins', 'wh', 'skills')
+        checked = 0
+        for skill in sorted(os.listdir(skills)):
+            folder = os.path.join(skills, skill, 'scripts')
+            if not os.path.isdir(folder):
+                continue
+            for name in sorted(os.listdir(folder)):
+                if not name.endswith('.sh'):
+                    continue
+                with open(os.path.join(folder, name), encoding='utf-8') as fh:
+                    code = fh.read().splitlines()
+                uses = [i for i, l in enumerate(code) if not l.lstrip().startswith('#') and bash4.search(l)]
+                if not uses:
+                    continue
+                checked += 1
+                checks = [i for i, l in enumerate(code) if 'BASH_VERSINFO' in l and not l.lstrip().startswith('#')]
+                self.assertTrue(checks and checks[0] < uses[0],
+                                '%s/%s: bash 4 feature on line %d with no BASH_VERSINFO check above it'
+                                % (skill, name, uses[0] + 1))
+        self.assertGreaterEqual(checked, 3)  # scope.sh, plan_lint.sh, intake.sh at least
+
+    def test_intake_leaves_blocked_files_out_and_lists_them(self):
+        intake = os.path.join(SCRIPTS, 'intake.sh')
+        self.write('pending/P-001-alpha.md', '---\nid: P-001\nstatus: open\n---\n')
+        self.write('pending/P-002-beta.md', '---\nid: P-002\nstatus: open\nblocked: the owner\'s API key\n---\n')
+        self.write('pending/P-003-gamma.md', '---\nid: P-003\nstatus: open\nblocked:\n---\n')  # no text: not blocked
+        pend = os.path.join(os.path.realpath(self.repo), 'pending')
+        alpha, beta, gamma = (os.path.join(pend, n) for n in ('P-001-alpha.md', 'P-002-beta.md', 'P-003-gamma.md'))
+
+        code, out = run(intake, self.tmp, self.repo)
+        self.assertEqual(code, 0, out)
+        lines = out.splitlines()
+        self.assertIn('PENDING=%s %s' % (alpha, gamma), lines)
+        i = lines.index('SLUG=pending-001-003')
+        self.assertEqual(lines[i + 1], 'BLOCKED=' + beta)
+        self.assertEqual(lines[-1], 'INTAKE OK')
+
+        code, out = run(intake, self.tmp, self.repo, 'P-002')
+        self.assertEqual(code, 0, out)
+        self.assertIn('PENDING=%s\n' % beta, out)  # named, taken even when blocked
+        self.assertNotIn('BLOCKED=', out)
+
+        os.remove(alpha)
+        os.remove(gamma)
+        code, out = run(intake, self.tmp, self.repo)
+        self.assertEqual(code, 1, out)
+        self.assertEqual(out, 'INTAKE FAILED: no open pending file in %s that is not blocked\n' % pend)
 
 
 if __name__ == '__main__':
