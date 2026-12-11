@@ -35,6 +35,15 @@ class ShellWordsTest(unittest.TestCase):
         self.assertEqual(commands('cat <<-"END"\n\tbody\n\tEND\nafter'), [['cat', '<<', '-END'], ['after']])
         self.assertEqual(commands('cat <<<"here string"; b'), [['cat', '<<<', 'here string'], ['b']])
 
+    def test_a_shift_inside_an_arithmetic_is_not_a_heredoc(self):
+        self.assertEqual(commands('echo $((1<<4))\ngit commit --no-verify'),
+                         [['echo', '$'], ['1', '<<', '4'], ['git', 'commit', '--no-verify']])
+        self.assertEqual(commands('((i<<=2))\nnext x'), [['i', '<<', '=2'], ['next', 'x']])
+        self.assertEqual(commands('echo $(( (1<<4) + 1 ))\nnext x'),
+                         [['echo', '$'], ['1', '<<', '4'], ['+', '1'], ['next', 'x']])
+        cmds = commands('x=$((1<<2)); cat <<EOF\nbody\nEOF\nnext x')
+        self.assertEqual(cmds[-2:], [['cat', '<<', 'EOF'], ['next', 'x']])
+
     def test_an_unbalanced_quote_in_a_heredoc_gives_only_the_command_before_it(self):
         self.assertEqual(commands("cat > f <<'EOF'\nreport_skeleton.py it's\n"), [['cat', '>', 'f', '<<', 'EOF']])
         self.assertEqual(commands('cat > f <<EOF "x\nreport_skeleton.py y\nEOF'), [['cat', '>', 'f']])
