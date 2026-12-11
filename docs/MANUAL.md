@@ -62,6 +62,7 @@ Practical consequences:
 - **Target size:** `_common.md` ≤ 40 lines, `<skill>.md` ≤ 60. The excess becomes a repo doc the profile points at.
 - **No shadowing:** the plugin's skills have a prefix (`/wh:implementation`), so a project skill with the short name (`<repo>/.claude/skills/implementation/`) coexists with it, but confuses. When migrating a project that already had its own skills, their facts move into the profile and the old folder leaves (`git rm -r .claude/skills/<skill>`).
 - **Worktrees:** the profile is versioned, so every agent worktree is born with it.
+- **Profile commands run as code.** `profile_run.sh` and `acceptance.py` run the commands of the profile and of the plan with `bash -c`: adopt the harness only in a repository you trust (`SECURITY.md`, Trust model).
 
 ---
 
@@ -87,7 +88,7 @@ Evite "vitrine": o termo é Balcão (`Counter`)
 Termos: Balcão = `Counter` · Porção = portion (`Portions`)
 Ler: docs/features/balcoes.md (Balcões e pratos preferidos) · docs/features/cozinha.md (Cozinha e cardápio)
 Interage com: tudo-pronto, fregueses, despensa, clientes, reputacao, decorar
-Símbolos: CounterService KittyCaffeeBackend/Src/Services/CounterService.cs:48 · Counter …/Counter.cs:3
+Símbolos: CounterService Backend/Src/Services/CounterService.cs:48 · Counter …/Counter.cs:3
 ```
 
 The output has pointers only and a `max_chars` cap. The model decides what to open. A prompt with no domain term injects nothing.
@@ -144,7 +145,7 @@ The output has pointers only and a `max_chars` cap. The model decides what to op
 
 - **Cache signature:** SHA-1 of the graph version, the script's mtime, and mtime and size of `context.json`, the glossary, each feature and `codegraph.db`. Any change rebuilds the graph on the next prompt.
 - **Writing:** atomic (`.tmp` file followed by `os.replace`), safe with several sessions at once.
-- **Times measured on KittyCaffee** (29 features, 240 terms, 334 symbols, ~1060 keys): rebuild ~0.18 s; query with a warm cache ~30 ms.
+- **Times measured on a real project** (29 features, 240 terms, 334 symbols, ~1060 keys): rebuild ~0.18 s; query with a warm cache ~30 ms.
 - **Context cost:** about 300 to 900 characters per prompt with a hit and zero without one.
 
 ---
@@ -222,7 +223,7 @@ In a new project, the short path is `/wh:adopt` at the root: it runs the diagnos
    }
    ```
 
-   To pin a version, add `"ref": "<tag>"` to the `source`, with a tag that exists (`git tag` in the harness). Without `ref`, the project follows `main`.
+   To pin a version, pin the marketplace to a commit: the harness publishes no release tags, so use the full SHA of the commit on `main` that bumped `version` to the release you want, in the field of the `source` your Claude Code version takes a commit in (the Claude Code marketplace reference lists them), or keep a fork at that commit. Without a pin, the project follows `main`.
 8. **Project agents** (`/wh:adopt agents`). Copy `plugins/wh/skills/adopt/templates/agents/Explore.md` and `Plan.md` to `<repo>/.claude/agents/`. A project agent with the same name as a native one wins (verified with `Explore` on Claude Code 2.1.319: a custom `model: sonnet` copy answered where the native runs on Haiku); a plugin agent gets the `wh:` namespace and does not replace the native, which is why the copy lives in the project. The copies follow the repo's rules the natives never see: CodeGraph navigation and the glossary and feature map read from `.claude/profile/` (the `prompt-graph` hook is `UserPromptSubmit`: it enriches the main session only, never a subagent's prompt), certainty marks (`[code file:line]`, `[doc file]`, `[inferred]`, `[undetermined]`) and the impact radius in `Plan`. `Explore` runs on `haiku`, `Plan` on `fable` with `effort: medium` (same as `impl-enrich`). The template carries no project fact; its `<!-- wh-template: <name> <n> -->` marker is what `check.py` compares (`MISSING`, `OUTDATED`, or `WARN` for an owner's file without a marker, never overwritten). Not overridden: `general-purpose` (the fallback of everything, tools `*`), `claude-code-guide`, `statusline-setup`.
 9. **Validate** before opening a session (see §6). Then commit `.claude/profile/`, `.claude/agents/` and `.claude/settings.json`.
 10. **Open a new session.** Hooks, plugins and agents load at session start.
@@ -413,7 +414,7 @@ To turn off in one session only: `WH_PROMPT_GRAPH=0 claude`. To turn off in the 
 
 2. Create `plugins/wh/skills/<name>/PROFILE.md` with the template of the `##` sections the skill needs.
 3. In the skill body, cite `profile § <Section>`, never a command. Handle `PROFILE_MISSING` by calling `Skill(wh:profile, "<name>")`. Plugin files: `${CLAUDE_PLUGIN_ROOT}/skills/<name>/…`.
-4. Bump `version` in `plugins/wh/.claude-plugin/plugin.json` and create the tag `v<version>`.
+4. Bump `version` in `plugins/wh/.claude-plugin/plugin.json` (no release tag is created: a project pins by commit, §4 step 7).
 
 **New generic hook:** a script in `plugins/wh/scripts/` and an entry in `plugins/wh/hooks/hooks.json` using `${CLAUDE_PLUGIN_ROOT}`. Whatever depends on the project comes from a file in `.claude/profile/`; without that file, the hook exits silently. A hook never blocks: exceptions go to stderr. Test in `tests/` against `examples/demo/`.
 
