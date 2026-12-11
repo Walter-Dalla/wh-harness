@@ -495,13 +495,33 @@ def _placeholder(value):
     return not value or value.lower() in PLACEHOLDER_WORDS or bool(PLACEHOLDER.fullmatch(value))
 
 
+def _open_quote(line, end):
+    """The quote character of the string still open at `line[end]`, or ''. A backslash skips the next character;
+    inside a string only its own quote closes it; outside one, a quote opens a string only at the start of the line
+    or after a character that is not alphanumeric (the apostrophe of `don't` opens nothing)."""
+    quote, i = '', 0
+    while i < end:
+        c = line[i]
+        if c == '\\':
+            i += 2
+            continue
+        if quote:
+            if c == quote:
+                quote = ''
+        elif c in '"\'' and (i == 0 or not line[i - 1].isalnum()):
+            quote = c
+        i += 1
+    return quote
+
+
 def _password_literal(line, m, code):
-    """The `password` match holds a literal value. A quoted value is one (unless a placeholder). A bare value is one
-    only in a connection string (`…;Password=v;…`) or, outside code files, on a `KEY=value` config line (a Dockerfile
-    `ENV`/`ARG` line too) or attached to a command option (`--password=v`), and never when it is a name, an
-    attribute, a call or a subscript. A value that starts with `$`, bare or inside double
-    quotes, is a shell expansion, never a literal. `name: value` with a bare value is a type annotation or
-    YAML and passes. The shell variables `PWD` and `OLDPWD` are not names of a password."""
+    """The `password` match holds a literal value. A quoted value is one (unless a placeholder, or its first quote
+    closes the string the name sits in, as in a `"Password: "` label). A bare value is one only in a connection
+    string (`…;Password=v;…`) or, outside code files, on a `KEY=value` config line (a Dockerfile `ENV`/`ARG` line
+    too) or attached to a command option (`--password=v`), and never when it is a name, an attribute, a call or a
+    subscript. A value that starts with `$`, bare or inside double quotes, is a shell expansion, never a literal.
+    `name: value` with a bare value is a type annotation or YAML and passes. The shell variables `PWD` and `OLDPWD`
+    are not names of a password."""
     name, sep, value = m.groups()
     before, after = line[:m.start()], line[m.end():]
     if name == 'PWD' and not before.endswith('_'):
@@ -511,7 +531,8 @@ def _password_literal(line, m, code):
     if value.startswith('$') or value.startswith('"$'):
         return False  # an expansion ($1, $@, "${VAR}", $(cmd)): the value comes from elsewhere
     if value[0] in '"\'':
-        return True
+        # A label that ends a string (`"Password: "`): the quote that starts the "value" closes that string.
+        return value[0] != _open_quote(line, m.start(3))
     if sep != '=' or EXPRESSION.fullmatch(value):
         return False
     if after.startswith(';') or before.rstrip().endswith(';'):
