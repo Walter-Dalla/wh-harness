@@ -319,6 +319,7 @@ id: P-NNN
 status: open | in progress | dropped | done
 created: YYYY-MM-DD
 related: [P-NNN, …]
+blocked: <what the owner owes; only while the item waits for them>
 ---
 
 # <Title: what changes, in one line>
@@ -344,7 +345,7 @@ Docs, test-drive reports, runs, decisions that explain the item.
 What the owner still decides, one `- <question>` per line; an answered one stays, as `- <question> → <answer> (owner, <date>)`. `—` when nothing.
 ```
 
-The script (`intake.sh`) reads only the filename and `status:`; the content is for the models.
+The script (`intake.sh`) reads only the filename, `status:` and `blocked:`; the content is for the models.
 
 ### 5.5 Commands block
 

@@ -6,9 +6,9 @@ The orchestrator reads this file once, in phase 1; the variable `CLAUDE_PLUGIN_R
 
 (1) `${CLAUDE_PLUGIN_ROOT}/skills/implementation/scripts/impl_env.sh --pull-only --main <_common § Git main> --remote <_common § Git remote>`: it checks the root, the main branch, a clean `git status` and `git ls-remote`, runs `git pull --ff-only` and creates nothing; last line `PULL OK`.
 
-(2) `${CLAUDE_PLUGIN_ROOT}/skills/implementation/scripts/intake.sh <root> <the arguments of /wh:implementation, verbatim>`: it reads `<root>/pending/` and only that folder (local to the clone, gitignored: pending files are never committed and no worktree has them) and prints `PENDING_DIR`, `INTAKE=file|raw|plan`, `PENDING=<paths>`, `SLUG`.
+(2) `${CLAUDE_PLUGIN_ROOT}/skills/implementation/scripts/intake.sh <root> <the arguments of /wh:implementation, verbatim>`: it reads `<root>/pending/` and only that folder (local to the clone, gitignored: pending files are never committed and no worktree has them) and prints `PENDING_DIR`, `INTAKE=file|raw|plan`, `PENDING=<paths>`, `SLUG` and, when an open file has a `blocked:` line, `BLOCKED=<paths>`.
 
-- `INTAKE=file`: the slug is `SLUG` (shorten it if long) and the request is the files; no argument = every open pending file; `INTAKE FAILED: no open pending file` = stop and tell the owner.
+- `INTAKE=file`: the slug is `SLUG` (shorten it if long) and the request is the files; no argument = every open pending file; `INTAKE FAILED: no open pending file` = stop and tell the owner. A `BLOCKED=` line: those files wait for the owner and stay out of the run; name them in the final answer (the owner unblocks one by removing its `blocked:` line, or names it by id). With `INTAKE=plan`, `PENDING=` is the plan's list, whatever its files say.
 - `INTAKE=plan`: `/wh:plan` already consolidated these files; the slug is `SLUG`, and after step 3 read [`PLANNED.md`](PLANNED.md), which replaces phase 2.
 - `INTAKE=raw`: define the slug as below; `PENDING=` (if any) lists the files the raw request named, which the structurer merges into.
 

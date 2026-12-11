@@ -24,12 +24,13 @@ Tools (RTK, CodeGraph): `${CLAUDE_PLUGIN_ROOT}/skills/implementation/ENVIRONMENT
 ## Procedure
 1. Read the profile (`_common § Navigation` says how to search) and `${CLAUDE_PLUGIN_ROOT}/skills/implementation/PENDING.md` (the format and who writes what).
 2. Split the request into the items the owner actually cited (the main change, gaps, side issues, "also fix X"): one file per item, `P-NNN-<slug>.md`, ids from `Next id` upward. An item that matches a `Merge into:` file is appended to that file (Problem, Strategy, Locations), its id kept. Nothing the owner did not cite becomes an item.
-3. Locations and Code references, per item:
+3. Landed work: before writing an item as new, `git log --oneline -i --grep '<its key words>'` and a look at the code you located. Work that already landed is not an item: say so in your answer; in doubt, write the item with `- already landed? <commit or file:line>` under `## Open questions`. A failure case in the owner's words is copied with the command that showed it, or marked `[unmeasured]`.
+4. Locations and Code references, per item:
    - `<repo>/.codegraph/` exists: `codegraph explore -p <repo> "<symbols>"`;
    - `<repo>/.claude/profile/context.json` exists: `python3 -I ${CLAUDE_PLUGIN_ROOT}/scripts/prompt_graph.py --query "<title + problem>" --root <repo>` (the prompt's `prompt-graph context` block, when present, is a first answer);
    - otherwise `grep`.
    Each line with its certainty mark. Problem = the owner's words; Strategy = the owner's direction in their words, numbered, no design.
-4. Write only in `Pending dir` and `<repo>/.impl/<slug>/`. Never edit code, never commit (the pending files stay outside git).
+5. Write only in `Pending dir` and `<repo>/.impl/<slug>/`. Never edit code, never commit (the pending files stay outside git).
 
 A doubt you leave to the enricher (technical, answerable from the code) stays as a `- <question>` under `## Open questions` of its file.
 

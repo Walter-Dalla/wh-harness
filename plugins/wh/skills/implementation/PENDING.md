@@ -10,6 +10,7 @@ id: P-NNN
 status: open | in progress | dropped | done
 created: YYYY-MM-DD
 related: [P-NNN, …]
+blocked: <what the owner owes; only while the item waits for them>
 ---
 
 # <Title: what changes, in one line>
@@ -18,7 +19,7 @@ related: [P-NNN, …]
 What is missing or wrong today, and how it shows up. Owner's words when they exist.
 
 ## Strategy
-The proposed direction, as numbered steps. Alternatives considered and why they lost, when there are any.
+The proposed direction, as numbered steps. Alternatives considered and why they lost, when there are any. A failure case the item asserts carries the command that showed it, or the mark `[unmeasured]`.
 
 ## Locations
 Where the change happens, one line per place, each with its role in the change:
@@ -34,6 +35,8 @@ Docs, test-drive reports, runs, decisions that explain the item.
 ## Open questions
 What the owner still decides, one `- <question>` per line; an answered one stays, as `- <question> → <answer> (owner, <date>)`. `—` when nothing.
 ```
+
+`blocked:` is optional. A file that has it is left out of a no-argument intake and listed under `BLOCKED=` (`intake.sh`); named by id or path, it is taken. An `[unmeasured]` failure case is measured by the enricher before it plans on it.
 
 ## Who writes what
 - **Capture session** (`/wh:pending`): each message of the owner → one file per item (or an edit of the file it adds to), with Locations from a short lookup; no design, nothing committed.
