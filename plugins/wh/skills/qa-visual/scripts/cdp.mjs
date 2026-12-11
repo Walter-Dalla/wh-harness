@@ -106,7 +106,7 @@ function startupFloor() {
   const raw = process.env.WH_CDP_STARTUP_MS;
   if (raw === undefined || raw === '') return 15000;
   const ms = Number(raw);
-  if (!Number.isInteger(ms) || ms <= 0) die(`WH_CDP_STARTUP_MS '${raw}' is not a positive number of milliseconds`);
+  if (!Number.isInteger(ms) || ms <= 0) die(`WH_CDP_STARTUP_MS '${raw}' is not a positive integer of milliseconds`);
   return ms;
 }
 
