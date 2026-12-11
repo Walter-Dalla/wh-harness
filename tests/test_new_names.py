@@ -191,6 +191,21 @@ class NewNamesTest(unittest.TestCase):
             'NO GLOSSARY: 5 new names', 'src/quotes.py:1 TRIPLE', 'src/quotes.py:2 said', 'src/quotes.py:3 later',
             'src/quotes.py:5 LATER', 'src/call.py:5 build'])
 
+    def test_unpacking_destructuring_and_assignment_after_a_closing_angle(self):
+        files = {
+            'src/pairs.py': ['first, second = f()', '(left_one, right_one) = f()', 'if aaa >= bbb:', 'xxx += 1',
+                             'ccc, ddd', 'run(', '    eee, fff=1)'],
+            'srv/pairs.go': ['goa, gob := f()'],
+            'web/pairs.ts': ['const { alpha, beta: gamma } = obj', 'const [xpos, ypos] = pair', 'let [lone, ltwo] = pair',
+                             'cache: Map<K,V>= new Map()', 'opts = {', '  enabled: count >= 3,', '}'],
+        }
+        self.assertEqual(self.listed(files, 'pairs.diff'), [
+            'NO GLOSSARY: 14 new names',
+            'src/pairs.py:1 first', 'src/pairs.py:1 second', 'src/pairs.py:2 left_one', 'src/pairs.py:2 right_one',
+            'srv/pairs.go:1 goa', 'srv/pairs.go:1 gob',
+            'web/pairs.ts:1 alpha', 'web/pairs.ts:1 gamma', 'web/pairs.ts:2 xpos', 'web/pairs.ts:2 ypos',
+            'web/pairs.ts:3 lone', 'web/pairs.ts:3 ltwo', 'web/pairs.ts:4 cache', 'web/pairs.ts:5 opts'])
+
     def test_markdown_and_lockfiles_are_skipped(self):
         parts = []
         for path in ('docs/guide.md', 'package-lock.json', 'web/yarn.lock', 'pnpm-lock.yaml', 'poetry.lock',

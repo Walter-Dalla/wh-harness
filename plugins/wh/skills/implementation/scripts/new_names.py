@@ -8,14 +8,17 @@ removed and no context line of the whole diff; first occurrence only, with the `
 new-file line number. Declarations read: `def`/`class`/`fn`/`func` (also `func (r T) X`)/`function`/`const`/`let`
 (`let mut`)/`var`/`interface`/`type`/`enum`/`struct`/`trait`/`record` followed by the name, after optional modifiers
 (`export`, `public`, `pub`, `static`, `async`…); `X =`, `X: T =`, `self.X =`, `this.X =` and shell `X=` (also after
-`local`/`export`/`readonly`/`declare`) at line start; shell `X() {`. Last, by the file's extension, a member declared
+`local`/`export`/`readonly`/`declare`) at line start (`>=` only after a generic annotation: `x: M<K>= v`);
+`a, b = …`/`(a, b) = …`/`a, b := …`; `const`/`let`/`var` `{ a, b: c } = …` (`a`, `c`) and `[x, y] = …`; shell
+`X() {`. Last, by the file's extension, a member declared
 by its type: `.ts`/`.tsx` `x: T;` (`private`, `readonly`, `?`/`!` allowed) and a method `x(a: T): R {`;
 `.java`/`.cs`/`.kt` `T x;` (`= value` allowed) and `T x(…) {` after optional modifiers, `.cs` `T X { get…`, `.kt`
 `val x`/`fun x`; `.go` an indented line of exactly a name and a type, maybe a backquoted tag; `.py` an indented
 annotation with no value (`x: T`); never on a line whose first word is a statement keyword (`STATEMENT`), so a call
 `f(a);`, `return err` or `throw new E(x);` is not one. Calls, keywords, builtins, parameters and words
 inside strings are never names: a `x=value` with no space around `=` is a keyword argument when its line ends with
-`,` or `)` or the previous code line ends with `(` or `,`, and after such a line no typed member is read. Comment
+`,` or `)` or the previous code line ends with `(` or `,`; after such a line no annotated name, unpacking or typed
+member is read either (a parameter). Comment
 lines (`#`, `//`, `/*`, `*`), trailing `#`/`//` comments and triple-quoted text are not read for new names (a triple
 quote inside a one-line '...' or "..." string opens nothing); `.md` files
 and lockfiles (package-lock.json, yarn.lock, pnpm-lock.yaml, poetry.lock, Cargo.lock, go.sum) are skipped. `--range` runs
@@ -46,8 +49,12 @@ MODIFIERS = (r'(?:(?:export|default|public|private|protected|internal|static|sea
              r'declare|async|unsafe|pub(?:\([^)]*\))?)\s+)*')
 KEYWORD_DECL = re.compile(r'^\s*' + MODIFIERS + r'(?:def|class|function\*?|const|let(?:\s+mut)?|var|interface|type|'
                           r'enum|struct|trait|record|fn|func(?:\s*\([^)]*\))?)\s+([A-Za-z_]\w*)')
+# groups: name, space after it, type annotation, space before `=`; `>=` is an assignment only after an annotation
 ASSIGN_DECL = re.compile(r'^\s*(?:(?:export|local|readonly|declare(?:\s+-\w+)?)\s+)?(?:self\.|this\.)?'
-                         r'([A-Za-z_]\w*)(\s*)(?::\s*[^=]+?)?(\s*)(?<![-+*/%&|^<>!])=(?!=)')
+                         r'([A-Za-z_]\w*)(\s*)(:\s*[^=]+?)?(\s*)(?(3)(?<![-+*/%&|^<!])|(?<![-+*/%&|^<>!]))=(?!=)')
+UNPACK = re.compile(r'^\s*\(?\s*([A-Za-z_]\w*(?:\s*,\s*[A-Za-z_]\w*)+)\s*,?\s*\)?\s*:?=(?!=)')
+DESTRUCTURE = re.compile(r'^\s*(?:export\s+)?(?:const|let|var)\s+(?:\{([^{}]*)\}|\[([^\[\]]*)\])\s*(?::[^=]*)?=(?!=)')
+BOUND = re.compile(r'^(?:\.\.\.)?\s*([A-Za-z_]\w*)\s*(?::\s*([A-Za-z_]\w*))?\s*(?:=.*)?$')
 SHELL_FUNC = re.compile(r'^\s*([A-Za-z_]\w*)\s*\(\)\s*\{')
 NOT_A_NAME = {'else', 'try', 'finally', 'lambda', 'return', 'elif', 'while', 'for', 'if'}
 # Typed members, tried last and by extension: a line whose first word is a statement keyword is never one.
@@ -174,9 +181,18 @@ def declared(code, path='', in_call=False):
         if m:
             if m.group(1) in NOT_A_NAME:
                 return []
-            if not m.group(2) and not m.group(3) and (in_call or code.rstrip().endswith((',', ')'))):
+            tight = not m.group(2) and not m.group(4)   # `x=v`: a keyword argument inside a call
+            if (tight and not m.group(3) and code.rstrip().endswith((',', ')'))) or (in_call and (tight or m.group(3))):
+                return []   # in a call or a parameter list, `x: T = v` is a parameter
+            if code[m.end() - 2] == '>' and '<' not in m.group(3):   # `x: a >= b` compares, `x: M<K>= v` assigns
                 return []
             names = [m.group(1)]
+        elif DESTRUCTURE.match(code):
+            m = DESTRUCTURE.match(code)
+            bounds = [BOUND.match(part.strip()) for part in (m.group(1) or m.group(2)).split(',')]
+            names = [b.group(2) or b.group(1) for b in bounds if b]
+        elif UNPACK.match(code) and not in_call:
+            names = re.split(r'\s*,\s*', UNPACK.match(code).group(1))
         else:   # a typed line inside a call or a parameter list is an argument or a parameter
             member = None if in_call else typed_member(code, path)
             names = [member] if member else []
