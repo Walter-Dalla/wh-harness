@@ -89,7 +89,7 @@ Before dispatching, at the clone root, `${CLAUDE_PLUGIN_ROOT}/skills/implementat
 
 `Agent(subagent_type: "wh:impl-qa", model: <profile § Models; no rule, "sonnet">, prompt: …)`, **without `isolation`** (static review: it reads the diff in the clone, with no reset nor new index) and without `name`.
 
-Findings (type and severity in the QA file): **bug, standard, name or missing test** = fix (one commit per finding, `QA-<lane>-NN: …`), critical and high first. Then **one** retest by `impl-qa` only when there was a critical, high or medium code finding, covering those ids and the open ones in the same area (a fix may change the neighbor's conditions); a fix of low severity only, or of a test only, you check by running the item's Acceptance. What comes back goes to the report. A critical or high finding fixed after that retest gets a short retest of the id only, or enters the `Verify:` of the final QA prompt. **Undemonstrated risk, contested decision or product judgment** = report, no code; a risk the QA measured or reproduced counts as a bug. Output or retro the QA returned in its answer (write refused): you write them to the paths from the prompt.
+Findings (type and severity in the QA file): **bug, standard, name or missing test** = fix (one commit per finding, `QA-<lane>-NN: …`), critical and high first. Then **one** retest by `impl-qa` only when there was a critical, high or medium code finding, covering those ids and the open ones in the same area (a fix may change the neighbor's conditions) (its prompt, `--retest`, writes to `qa/<lane>-retest.md` and `retros/qa-<lane>-retest.md`: the first run's files stay); a fix of low severity only, or of a test only, you check by running the item's Acceptance. What comes back goes to the report. A critical or high finding fixed after that retest gets a short retest of the id only, or enters the `Verify:` of the final QA prompt. **Undemonstrated risk, contested decision or product judgment** = report, no code; a risk the QA measured or reproduced counts as a bug. After each QA returns, `test -s <its Output path>`: missing, empty or returned in the answer (write refused), you write it to the path from the prompt, the retro too.
 
 **Done when every finding is fixed and retested, or recorded for the report.**
 
@@ -103,7 +103,9 @@ It runs the profile's suite and checks, reviews the integration commits and the 
 
 Findings: the same triage as phase 4, retest included; a bug across many areas becomes a FIX `impl-dev` lane (`LANES.md` §2–3). After the fixes, **one** retest (`Retest: <ids>`); what comes back goes to the report. API quota near its end: retest only the critical and high findings, and visual/e2e QA only on the areas of contract items.
 
-**Done when the profile's suite and checks are green at the tip of `impl/<slug>` and every finding is fixed and retested, or recorded for the report.**
+A final QA that ends `PARTIAL` (visual or e2e QA not run, or run in part) is not done: run the scenarios it left out yourself or dispatch it again for them, before the PR. A red listed in `<IMPL>/known-red.md` does not block: it goes to the report's Open items with its line.
+
+**Done when the profile's suite and checks are green at the tip of `impl/<slug>` (known reds apart) and every finding is fixed and retested, or recorded for the report.**
 
 ## 6. Close
 
