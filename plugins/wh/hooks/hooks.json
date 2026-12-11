@@ -10,6 +10,18 @@
           }
         ]
       }
+    ],
+    "PreToolUse": [
+      {
+        "matcher": "Bash|Write|Edit|Read",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "f=.claude/profile; d=$PWD; while :; do if [ -d \"$d/$f\" ]; then python3 -I \"${CLAUDE_PLUGIN_ROOT}/scripts/secrets_guard.py\"; break; fi; [ \"$d\" = / ] && break; d=$(dirname \"$d\"); done",
+            "timeout": 30
+          }
+        ]
+      }
     ]
   }
 }

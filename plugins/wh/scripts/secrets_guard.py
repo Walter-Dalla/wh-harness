@@ -1,0 +1,348 @@
+"""Secrets guard: a `PreToolUse` hook that denies a tool call carrying a secret.
+
+Hook mode (no argument; `hooks.json` calls it only below a folder with `.claude/profile/`):
+
+    python3 -I secrets_guard.py < <PreToolUse event JSON>
+
+Reads the event (`tool_name`, `tool_input`, `cwd`) from stdin. A deny is one JSON object on stdout,
+`{"hookSpecificOutput": {"hookEventName": "PreToolUse", "permissionDecision": "deny",
+"permissionDecisionReason": ...}}`, exit 0; a pass is no output, exit 0. Never `updatedInput`.
+- `Bash`: every simple command (`shell_words.commands`) that is `git [options] commit|push`; repository = the last
+  `-C` directory, else the event's `cwd`. Leading `NAME=value` words are skipped (also after `env`, `command`,
+  `exec`, `nohup`, `time`); `bash -c`, `sh -c` and `eval` are read again on their inner text, as are the text
+  between backquotes and a `$( … )` inside a quoted word, at most 3 levels deep. A text the parser cannot read (an
+  empty word list for a non-empty text, or the depth limit) that holds `git` and later `commit` or `push` as whole
+  words is scanned anyway in the event's `cwd` (a push: `HEAD --not --remotes`, every remote).
+  `--no-verify` (and `-n` on `commit`) is denied. `commit` scans what is staged when the hook runs
+  (`gitleaks git --pre-commit --staged`): `commit -a` or `commit <paths>` stage at commit time and are not seen here;
+  the push scan catches them. `push` scans the commits on no ref of the remote (`--log-opts="<ref> --not
+  --remotes=<remote>"`). gitleaks exit 1 with a non-empty report = deny with `<RuleID> · <File>:<StartLine>` of at
+  most 5 findings.
+Silent pass: `WH_SECRETS_GUARD=0`; an event that is not a JSON object, has no object `tool_input` or a non-string
+field; gitleaks not on `PATH` (one stderr line: `secrets guard: gitleaks is not installed, this commit was not
+scanned`); a gitleaks run that fails, times out (25 s) or leaves no list report (one stderr line); any error of the
+guard itself (one stderr line). The guard denies only on a finding. The value of a secret is never printed: only the
+rule, the file and the line.
+"""
+import json
+import os
+import re
+import shutil
+import subprocess
+import sys
+import tempfile
+
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+from shell_words import commands  # noqa: E402
+
+# The gitleaks arguments, before `--report-path <file> <repo>`: one edit when a gitleaks version needs other flags.
+COMMIT_SCAN = ['git', '--pre-commit', '--staged', '--redact', '--no-banner', '--report-format', 'json']
+LOG_SCAN = ['git', '--redact', '--no-banner', '--report-format', 'json']  # + --log-opts=<range>
+
+HOOK_TIMEOUT = 25
+GIT_TIMEOUT = 5
+MAX_DEPTH = 3
+MAX_LISTED = 5
+
+NO_VERIFY = 'secrets guard: --no-verify skips the checks of this repository; commit or push without it'
+FOUND = ('secrets guard: gitleaks found {n} secret(s): {items}. Remove the value from the change (a placeholder, '
+         'or the variable name), then try again; a false positive gets a `gitleaks:allow` comment on its line.')
+
+WRAPPERS = {'env', 'command', 'exec', 'nohup', 'time'}
+ASSIGN = re.compile(r'[A-Za-z_][A-Za-z0-9_]*=')
+GIT_ARG_OPTIONS = {'-C', '-c', '--git-dir', '--work-tree', '--namespace', '--super-prefix', '--config-env'}
+PUSH_ARG_OPTIONS = {'--repo', '-o', '--push-option', '--receive-pack', '--exec'}
+COMMIT_ARG_LETTERS = 'mFcCt'  # short options of `git commit` whose argument follows them
+RAW_GIT = re.compile(r'\bgit\b')
+
+
+# ---------- output that never decides the exit ----------
+
+def _write(stream, text):
+    out = getattr(sys, stream)
+    if out is None:
+        return
+    try:
+        out.write(text + '\n')
+        out.flush()
+    except (OSError, ValueError):
+        try:
+            setattr(sys, stream, open(os.devnull, 'w'))
+        except OSError:
+            setattr(sys, stream, None)
+
+
+def say(text):
+    _write('stdout', text)
+
+
+def warn(text):
+    _write('stderr', text)
+
+
+# ---------- gitleaks ----------
+
+def gitleaks(args, repo, timeout):
+    """Runs gitleaks with `args` + `--report-path <temp> <repo>`. Returns ('absent', None), ('clean', None),
+    ('found', [findings]) or ('error', reason). The temporary report is always removed."""
+    binary = shutil.which('gitleaks')
+    if not binary:
+        return 'absent', None
+    fd, report = tempfile.mkstemp(prefix='wh-gitleaks-', suffix='.json')
+    os.close(fd)
+    try:
+        try:
+            proc = subprocess.run([binary] + args + ['--report-path', report, repo], stdin=subprocess.DEVNULL,
+                                  stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, timeout=timeout)
+        except subprocess.TimeoutExpired:
+            return 'error', 'gitleaks timed out after %d s' % timeout
+        if proc.returncode == 0:
+            return 'clean', None
+        if proc.returncode != 1:
+            return 'error', 'gitleaks exited %d' % proc.returncode
+        try:
+            with open(report, encoding='utf-8') as fh:
+                found = json.load(fh)
+        except (OSError, ValueError):
+            return 'error', 'gitleaks exited 1 with no readable report'
+        if not isinstance(found, list) or not found:
+            return 'error', 'gitleaks exited 1 with a report that is not a list of findings'
+        return 'found', found
+    finally:
+        try:
+            os.remove(report)
+        except OSError:
+            pass
+
+
+def finding(item):
+    """`<RuleID> · <File>:<StartLine>`, never the `Secret` nor the `Match`."""
+    if not isinstance(item, dict):
+        return '? · ?:?'
+    return '%s · %s:%s' % (item.get('RuleID', '?'), item.get('File', '?'), item.get('StartLine', '?'))
+
+
+def git(repo, *args):
+    try:
+        return subprocess.run(['git', '-C', repo] + list(args), stdin=subprocess.DEVNULL, stdout=subprocess.PIPE,
+                              stderr=subprocess.DEVNULL, timeout=GIT_TIMEOUT, universal_newlines=True)
+    except (OSError, subprocess.TimeoutExpired):
+        return None
+
+
+# ---------- Bash: finding git commit and push ----------
+
+def _skip_prefix(words):
+    """Drops leading `NAME=value` words and the wrappers that run the rest (`env` with its options)."""
+    i = 0
+    while i < len(words):
+        w = words[i]
+        if ASSIGN.match(w):
+            i += 1
+        elif os.path.basename(w) in WRAPPERS:
+            i += 1
+            while i < len(words) and words[i].startswith('-') and words[i] != '-':
+                i += 2 if words[i] in ('-u', '--unset', '-C', '--chdir', '-S', '--split-string') else 1
+        else:
+            break
+    return words[i:]
+
+
+def _shell_inner(words):
+    """The inner text of `bash -c <word>` / `sh -c <word>` (other options before it, `-o <name>` too), or None."""
+    i, has_c = 1, False
+    while i < len(words) and words[i][:1] in '-+' and words[i] not in ('--', '-', '+'):
+        w = words[i]
+        i += 1
+        if w.startswith('--'):
+            continue
+        has_c = has_c or 'c' in w[1:]
+        if w.endswith('o'):
+            i += 1  # `-o <name>`, `-euo <name>`
+    return words[i] if has_c and i < len(words) else None
+
+
+def _git_call(words, cwd):
+    """('commit'|'push', words after the subcommand, repository) for a `git` command, or None."""
+    repo, i = cwd, 1
+    while i < len(words) and words[i].startswith('-'):
+        w = words[i]
+        if w in GIT_ARG_OPTIONS:
+            if w == '-C' and i + 1 < len(words):
+                repo = os.path.join(repo, words[i + 1])
+            i += 2
+        else:
+            i += 1
+    if i < len(words) and words[i] in ('commit', 'push'):
+        return words[i], words[i + 1:], repo
+    return None
+
+
+def _substitutions(text):
+    """The texts between backquotes and inside `$( … )` (a quoted word keeps them whole)."""
+    out = re.findall(r'`([^`]*)`', text)
+    start = text.find('$(')
+    while start >= 0:
+        level, i = 1, start + 2
+        while i < len(text) and level:
+            level += {'(': 1, ')': -1}.get(text[i], 0)
+            i += 1
+        out.append(text[start + 2:i - 1 if not level else i])
+        start = text.find('$(', start + 2)
+    return out
+
+
+def find_calls(text, cwd, depth, calls, unknown):
+    """Appends the git commit/push calls of `text` to `calls`; a text that could not be read goes to `unknown`."""
+    if depth > MAX_DEPTH:
+        unknown.append(text)
+        return
+    found = commands(text)
+    if not found and text.strip():
+        unknown.append(text)
+        return
+    for words in found:
+        for inner in _substitutions(' '.join(words)):
+            find_calls(inner, cwd, depth + 1, calls, unknown)
+        words = _skip_prefix(words)
+        if not words:
+            continue
+        name = os.path.basename(words[0])
+        if name in ('bash', 'sh'):
+            inner = _shell_inner(words)
+            if inner is not None:
+                find_calls(inner, cwd, depth + 1, calls, unknown)
+        elif name == 'eval':
+            find_calls(' '.join(words[1:]), cwd, depth + 1, calls, unknown)
+        elif name == 'git':
+            call = _git_call(words, cwd)
+            if call:
+                calls.append(call)
+
+
+def skips_checks(sub, rest):
+    """`--no-verify` on commit or push; `-n` (also inside a short-option cluster) on commit only."""
+    i = 0
+    while i < len(rest):
+        w = rest[i]
+        i += 1
+        if w == '--':
+            break
+        if w == '--no-verify':
+            return True
+        if sub == 'commit' and w.startswith('-') and not w.startswith('--'):
+            for k, letter in enumerate(w[1:]):
+                if letter == 'n':
+                    return True
+                if letter in COMMIT_ARG_LETTERS:
+                    if k == len(w) - 2:
+                        i += 1  # the argument is the next word
+                    break
+        elif sub == 'push' and w in PUSH_ARG_OPTIONS:
+            i += 1
+    return False
+
+
+def push_scan(rest, repo):
+    """The --log-opts of a push: `<ref> --not --remotes=<remote>`."""
+    words, i = [], 0
+    while i < len(rest):
+        w = rest[i]
+        i += 1
+        if w in PUSH_ARG_OPTIONS:
+            i += 1
+        elif not w.startswith('-'):
+            words.append(w)
+    remote = 'origin'
+    if words:
+        listed = git(repo, 'remote')
+        if listed is not None and listed.returncode == 0 and words[0] in listed.stdout.split():
+            remote = words[0]
+    ref = 'HEAD'
+    if len(words) > 1:
+        ref = words[1].lstrip('+').split(':', 1)[0] or 'HEAD'
+    return '%s --not --remotes=%s' % (ref, remote)
+
+
+def scan_bash(command, cwd):
+    calls, unknown = [], []
+    find_calls(command, cwd, 0, calls, unknown)
+    scans = []
+    for sub, rest, repo in calls:
+        if skips_checks(sub, rest):
+            return NO_VERIFY
+        if sub == 'commit':
+            scans.append(('commit', tuple(COMMIT_SCAN), repo))
+        else:
+            scans.append(('push', tuple(LOG_SCAN + ['--log-opts=' + push_scan(rest, repo)]), repo))
+    for text in unknown:
+        start = RAW_GIT.search(text)
+        if not start:
+            continue
+        later = text[start.end():]
+        subs = [s for s in ('commit', 'push') if re.search(r'\b%s\b' % s, later)]
+        if not subs:
+            continue
+        if '--no-verify' in text:
+            return NO_VERIFY
+        for sub in subs:
+            if sub == 'commit':
+                scans.append(('commit', tuple(COMMIT_SCAN), cwd))
+            else:
+                scans.append(('push', tuple(LOG_SCAN + ['--log-opts=HEAD --not --remotes']), cwd))
+    done = set()
+    for sub, args, repo in scans:
+        if (args, repo) in done:
+            continue
+        done.add((args, repo))
+        state, data = gitleaks(list(args), repo, HOOK_TIMEOUT)
+        if state == 'absent':
+            warn('secrets guard: gitleaks is not installed, this %s was not scanned' % sub)
+        elif state == 'error':
+            warn('secrets guard: %s; this %s was not scanned' % (data, sub))
+        elif state == 'found':
+            items = '; '.join(finding(f) for f in data[:MAX_LISTED])
+            if len(data) > MAX_LISTED:
+                items += '; … %d more' % (len(data) - MAX_LISTED)
+            return FOUND.format(n=len(data), items=items)
+    return None
+
+
+# ---------- modes ----------
+
+def decide(event):
+    """The deny reason for an event, or None."""
+    if not isinstance(event, dict):
+        return None
+    tool, data, cwd = event.get('tool_name'), event.get('tool_input'), event.get('cwd', os.getcwd())
+    if not isinstance(tool, str) or not isinstance(data, dict) or not isinstance(cwd, str):
+        return None
+    if tool == 'Bash':
+        command = data.get('command')
+        return scan_bash(command, cwd) if isinstance(command, str) else None
+    return None
+
+
+def hook():
+    if os.environ.get('WH_SECRETS_GUARD') == '0':
+        return
+    try:
+        event = json.loads(sys.stdin.read())
+    except ValueError:
+        return
+    reason = decide(event)
+    if reason:
+        say(json.dumps({'hookSpecificOutput': {'hookEventName': 'PreToolUse', 'permissionDecision': 'deny',
+                                               'permissionDecisionReason': reason}}, ensure_ascii=False))
+
+
+def main(argv):
+    try:
+        hook()
+    except Exception as exc:  # noqa: BLE001 - the guard fails open on its own errors
+        warn('secrets guard: error %s; the call was not checked' % type(exc).__name__)
+    return 0
+
+
+if __name__ == '__main__':
+    sys.exit(main(sys.argv[1:]))

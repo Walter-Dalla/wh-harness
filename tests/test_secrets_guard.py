@@ -1,0 +1,256 @@
+"""Tests for the secrets guard (plugins/wh/scripts/secrets_guard.py): hook mode on Bash, Write, Edit and Read events,
+and the --range mode. gitleaks is never the real one: a fake `gitleaks` first on PATH records its arguments, writes the
+report it is told to and exits as told. No test holds a real credential: credential-shaped text is built by
+concatenation, so no scanner flags this file.
+
+    python3 -m unittest tests.test_secrets_guard
+"""
+import json
+import os
+import shutil
+import subprocess
+import sys
+import tempfile
+import unittest
+
+ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+SCRIPT = os.path.join(ROOT, 'plugins', 'wh', 'scripts', 'secrets_guard.py')
+
+FAKE = '''#!{python}
+import json, os, sys
+args = sys.argv[1:]
+with open(os.environ['FAKE_GL_ARGS'], 'a') as fh:
+    fh.write(json.dumps(args) + '\\n')
+report = os.environ.get('FAKE_GL_REPORT')
+if report is not None and '--report-path' in args:
+    with open(args[args.index('--report-path') + 1], 'w') as fh:
+        fh.write(report)
+sys.exit(int(os.environ.get('FAKE_GL_EXIT', '0')))
+'''
+
+SECRET = 'hunt' + 'er2-' + 'sekr' + 'et'
+PW = 'pass' + 'word'
+
+
+def leak(rule, path, line):
+    return {'RuleID': rule, 'File': path, 'StartLine': line, 'Secret': SECRET, 'Match': PW + '=' + SECRET}
+
+
+class GuardCase(unittest.TestCase):
+    """A temporary git repository, a fake gitleaks folder and a PATH with git but no gitleaks."""
+
+    def setUp(self):
+        self.tmp = tempfile.mkdtemp()
+        self.repo = os.path.join(self.tmp, 'repo')
+        os.makedirs(self.repo)
+        subprocess.run(['git', 'init', '-q', '-b', 'main', self.repo], check=True)
+        self.git('config', 'user.email', 'guard@example.invalid')
+        self.git('config', 'user.name', 'guard')
+        self.git('config', 'commit.gpgsign', 'false')
+        fake = os.path.join(self.tmp, 'fakebin')
+        os.makedirs(fake)
+        with open(os.path.join(fake, 'gitleaks'), 'w') as fh:
+            fh.write(FAKE.format(python=sys.executable))
+        os.chmod(os.path.join(fake, 'gitleaks'), 0o755)
+        bare = os.path.join(self.tmp, 'gitonly')
+        os.makedirs(bare)
+        os.symlink(shutil.which('git'), os.path.join(bare, 'git'))
+        self.args_file = os.path.join(self.tmp, 'args.jsonl')
+        base = {k: v for k, v in os.environ.items() if not k.startswith(('WH_', 'FAKE_GL_', 'GIT_'))}
+        self.env = dict(base, PATH=fake + os.pathsep + bare, FAKE_GL_ARGS=self.args_file)
+        self.env_absent = dict(base, PATH=bare)
+
+    def tearDown(self):
+        shutil.rmtree(self.tmp)
+
+    def git(self, *args):
+        return subprocess.run(['git', '-C', self.repo] + list(args), check=True, stdout=subprocess.PIPE,
+                              stderr=subprocess.PIPE, universal_newlines=True).stdout
+
+    def run_guard(self, stdin, env=None, args=(), **extra):
+        env = dict(env if env is not None else self.env, **extra)
+        return subprocess.run([sys.executable, '-I', SCRIPT] + list(args), input=stdin, env=env, cwd=self.tmp,
+                              stdout=subprocess.PIPE, stderr=subprocess.PIPE, universal_newlines=True)
+
+    def event(self, tool, cwd=None, **tool_input):
+        return json.dumps({'tool_name': tool, 'tool_input': tool_input, 'cwd': cwd or self.repo})
+
+    def calls(self):
+        if not os.path.exists(self.args_file):
+            return []
+        with open(self.args_file) as fh:
+            return [json.loads(line) for line in fh]
+
+    def reason(self, proc):
+        self.assertEqual(proc.returncode, 0, proc.stderr)
+        out = json.loads(proc.stdout)['hookSpecificOutput']
+        self.assertEqual(out['hookEventName'], 'PreToolUse')
+        self.assertEqual(out['permissionDecision'], 'deny')
+        self.assertNotIn('updatedInput', proc.stdout)
+        return out['permissionDecisionReason']
+
+    def assertPass(self, proc):
+        self.assertEqual(proc.returncode, 0, proc.stderr)
+        self.assertEqual(proc.stdout, '')
+
+
+class GuardBashTest(GuardCase):
+    def bash(self, command, **extra):
+        return self.run_guard(self.event('Bash', command=command), **extra)
+
+    def found(self, *items):
+        return {'FAKE_GL_EXIT': '1', 'FAKE_GL_REPORT': json.dumps(list(items))}
+
+    def test_finding_on_commit_denies_with_rule_and_line_never_the_secret(self):
+        proc = self.bash('git commit -m x', **self.found(leak('generic-api-key', 'app/config.py', 12)))
+        reason = self.reason(proc)
+        self.assertIn('generic-api-key', reason)
+        self.assertIn('app/config.py:12', reason)
+        self.assertIn('1 secret(s)', reason)
+        self.assertNotIn(SECRET, proc.stdout + proc.stderr)
+        call = self.calls()[0]
+        self.assertEqual(call[:3], ['git', '--pre-commit', '--staged'])
+        self.assertEqual(call[-1], self.repo)
+
+    def test_more_than_five_findings_are_cut(self):
+        items = [leak('rule-%d' % k, 'f.txt', k) for k in range(7)]
+        reason = self.reason(self.bash('git commit -m x', **self.found(*items)))
+        self.assertIn('7 secret(s)', reason)
+        self.assertIn('rule-4', reason)
+        self.assertNotIn('rule-5', reason)
+        self.assertIn('… 2 more', reason)
+
+    def test_clean_commit_is_silent(self):
+        self.assertPass(self.bash('git commit -m x'))
+        self.assertEqual(len(self.calls()), 1)
+
+    def test_dash_C_scans_that_folder(self):
+        other = os.path.join(self.tmp, 'other')
+        self.assertPass(self.bash('git -C %s commit -m x' % other))
+        self.assertEqual(self.calls()[0][-1], other)
+
+    def test_push_after_another_command_is_seen(self):
+        self.assertPass(self.bash('echo ok && git push origin main'))
+        call = self.calls()[0]
+        self.assertIn('--log-opts=main --not --remotes=origin', call)
+        self.assertNotIn('--staged', call)
+
+    def test_push_to_a_listed_remote(self):
+        self.git('remote', 'add', 'up', 'https://example.invalid/r.git')
+        self.assertPass(self.bash('git push -u up HEAD:refs/heads/x'))
+        self.assertIn('--log-opts=HEAD --not --remotes=up', self.calls()[0])
+
+    def test_push_with_no_refspec_scans_head(self):
+        self.assertPass(self.bash('git push'))
+        self.assertIn('--log-opts=HEAD --not --remotes=origin', self.calls()[0])
+
+    def test_words_that_are_not_a_command_are_not_scanned(self):
+        self.assertPass(self.bash('git commit -m "we push later"'))
+        self.assertEqual([c[:2] for c in self.calls()], [['git', '--pre-commit']])
+        os.remove(self.args_file)
+        self.assertPass(self.bash('echo git commit'))
+        self.assertPass(self.bash('echo hi # git commit'))
+        self.assertPass(self.bash('git status && git log --oneline -1'))
+        self.assertEqual(self.calls(), [])
+
+    def test_no_verify_is_denied(self):
+        for command in ('git commit --no-verify -m x', 'git commit -n -m x', 'git commit -anm x',
+                        'git push --no-verify origin main'):
+            with self.subTest(command=command):
+                reason = self.reason(self.bash(command))
+                self.assertIn('--no-verify skips the checks', reason)
+        self.assertEqual(self.calls(), [])
+
+    def test_dash_n_is_a_dry_run_on_push_and_a_message_on_commit(self):
+        self.assertPass(self.bash('git push -n origin main'))
+        self.assertPass(self.bash('git commit -m -n'))
+        self.assertEqual(len(self.calls()), 2)
+
+    def test_gitleaks_absent_warns_and_passes(self):
+        proc = self.run_guard(self.event('Bash', command='git commit -m x'), env=self.env_absent)
+        self.assertPass(proc)
+        self.assertEqual(proc.stderr.strip(), 'secrets guard: gitleaks is not installed, this commit was not scanned')
+        proc = self.run_guard(self.event('Bash', command='git push'), env=self.env_absent)
+        self.assertEqual(proc.stderr.strip(), 'secrets guard: gitleaks is not installed, this push was not scanned')
+
+    def test_gitleaks_failing_passes_with_a_warning(self):
+        for extra in ({'FAKE_GL_EXIT': '2'}, {'FAKE_GL_EXIT': '1', 'FAKE_GL_REPORT': '{}'},
+                      {'FAKE_GL_EXIT': '1', 'FAKE_GL_REPORT': 'not json'}, {'FAKE_GL_EXIT': '1'}):
+            with self.subTest(extra=extra):
+                proc = self.bash('git commit -m x', **extra)
+                self.assertPass(proc)
+                self.assertIn('this commit was not scanned', proc.stderr)
+        leftovers = [n for n in os.listdir(tempfile.gettempdir()) if n.startswith('wh-gitleaks-')]
+        self.assertEqual(leftovers, [])
+
+    def test_unexpected_input_is_silent(self):
+        for stdin in ('not json', '[1, 2]', json.dumps({'tool_name': 'Bash'}),
+                      json.dumps({'tool_name': 'Bash', 'tool_input': 'git commit'}),
+                      json.dumps({'tool_name': 'Bash', 'tool_input': {'command': ['git', 'commit']}}),
+                      json.dumps({'tool_name': 'Bash', 'tool_input': {'command': 'git commit'}, 'cwd': 3})):
+            with self.subTest(stdin=stdin):
+                proc = self.run_guard(stdin)
+                self.assertPass(proc)
+                self.assertEqual(proc.stderr, '')
+        self.assertEqual(self.calls(), [])
+
+    def test_switched_off(self):
+        proc = self.bash('git commit --no-verify -m x', WH_SECRETS_GUARD='0')
+        self.assertPass(proc)
+        self.assertEqual(proc.stderr, '')
+
+    def test_wrapped_commands_are_scanned(self):
+        for command in ('GIT_AUTHOR_NAME=x git commit -m y', 'env A=1 git commit -m y', 'bash -c "git commit -m y"',
+                        'sh -euo pipefail -c "git commit -m y"', 'eval "git push origin main"',
+                        'echo `git commit -m y`', 'x="$(git commit -m y)"', '/usr/bin/git commit -m y'):
+            with self.subTest(command=command):
+                os.path.exists(self.args_file) and os.remove(self.args_file)
+                proc = self.bash(command, **self.found(leak('aws-access-token', 'k.txt', 1)))
+                self.assertIn('aws-access-token', self.reason(proc))
+                self.assertEqual(len(self.calls()), 1)
+
+    def test_unreadable_text_falls_back_to_the_raw_text(self):
+        proc = self.bash('git commit -m "it\'s', **self.found(leak('r', 'f', 2)))
+        self.assertIn('r · f:2', self.reason(proc))
+        self.assertEqual(self.calls()[0][:2], ['git', '--pre-commit'])
+        self.assertEqual(self.calls()[0][-1], self.repo)
+        os.remove(self.args_file)
+        self.assertPass(self.bash('git push "unbalanced'))
+        self.assertIn('--log-opts=HEAD --not --remotes', self.calls()[0])
+        self.assertIn('--no-verify', self.reason(self.bash('git commit --no-verify -m "x')))
+
+    def test_depth_limit_falls_back_to_the_raw_text(self):
+        command = 'eval eval eval eval git commit -m y'
+        self.assertPass(self.bash(command))
+        self.assertEqual(len(self.calls()), 1)
+
+    def test_hooks_json_calls_the_guard_only_below_a_profile(self):
+        with open(os.path.join(ROOT, 'plugins', 'wh', 'hooks', 'hooks.json'), encoding='utf-8') as fh:
+            hooks = json.load(fh)['hooks']
+        self.assertIn('UserPromptSubmit', hooks)
+        (entry,) = hooks['PreToolUse']
+        self.assertEqual(entry['matcher'], 'Bash|Write|Edit|Read')
+        (hook,) = entry['hooks']
+        self.assertEqual(hook['timeout'], 30)
+        path = self.env['PATH'] + os.pathsep + os.path.dirname(shutil.which('dirname'))  # the walk calls dirname
+        env = dict(self.env, PATH=path, CLAUDE_PLUGIN_ROOT=os.path.join(ROOT, 'plugins', 'wh'),
+                   **self.found(leak('rule', 'f', 1)))
+        stdin = self.event('Bash', command='git commit -m x')
+        deep = os.path.join(self.repo, 'src', 'deep')
+        os.makedirs(deep)
+        bash = shutil.which('bash')
+        proc = subprocess.run([bash, '-c', hook['command']], input=stdin, env=env, cwd=deep,
+                              stdout=subprocess.PIPE, universal_newlines=True, timeout=20)
+        self.assertEqual(proc.stdout, '')
+        os.makedirs(os.path.join(self.repo, '.claude', 'profile'))
+        proc = subprocess.run([bash, '-c', hook['command']], input=stdin, env=env, cwd=deep,
+                              stdout=subprocess.PIPE, universal_newlines=True, timeout=20)
+        self.assertIn('rule · f:1', self.reason(proc))
+
+    def test_two_commands_one_scan_each(self):
+        self.assertPass(self.bash('git add . && git commit -m a && git push origin main'))
+        self.assertEqual(len(self.calls()), 2)
+
+
+if __name__ == '__main__':
+    unittest.main()
