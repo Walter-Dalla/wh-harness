@@ -1,5 +1,6 @@
 #!/usr/bin/env bash
-# Checks the rule "Lanes of the same wave own disjoint files" (LANES.md §1) over the lane files of a plan.
+# Checks the rule "Lanes of the same wave own disjoint files" (LANES.md §1) and the lane ceiling over the lane files
+# of a plan.
 #
 #   plan_lint.sh <root> <slug>
 #
@@ -8,8 +9,15 @@
 # `Owns:` token of both lanes (paths in backticks, read by lane_scope_lib.sh like scope.sh does). A candidate is an
 # overlap when it matches the `Owns:` of both lanes and not the `Union:` of both; `May touch` is never compared.
 # An `Owns:` token with a glob character is listed only when the pair has no tracked file listed.
+# Lane ceiling: per lane, the items (headings `## <name>-<number>` followed by a space or the end of the line, outside
+# ``` fences: the rule of acceptance.py) and the files of `Owns:` (the tracked files its tokens match, plus each token
+# with no glob character that is not tracked: a new file). More than 6 items or more than 15 files, in a lane whose
+# header (before the first `## `) has no line starting with `Exception:` followed by text, is above the ceiling.
 # Output: one `OVERLAP: W<n> · <laneA> · <laneB> · <path>` per overlap, tracked files first, at most 10 per pair and
-# then `OVERLAP: W<n> · <laneA> · <laneB> · … <k> more`; last line `PLAN LINT FAILED: <n> overlap(s)` (exit 1) or
+# then `OVERLAP: W<n> · <laneA> · <laneB> · … <k> more`; after the OVERLAP lines of a wave, one
+# `CEILING: W<n> · <lane> · <k> items, <m> files` per lane of that wave above the ceiling. Last line
+# `PLAN LINT FAILED: <n> overlap(s)` (exit 1) when no lane is above the ceiling,
+# `PLAN LINT FAILED: <n> overlap(s), <c> lane(s) above the ceiling` (exit 1) when one is, or
 # `PLAN LINT OK: <l> lane(s) in <w> wave(s)` (exit 0). `PLAN_LINT FAILED: <reason>` (exit 2): bad call,
 # <root>/.impl/<slug>/ missing, <root> not a git repository, a lane file with no path in backticks on its `Owns:` line.
 # The exit never depends on a write succeeding (stdout closed or full).
@@ -35,7 +43,7 @@ git -C "$root" rev-parse --git-dir >/dev/null 2>&1 || fail "$root is not a git r
 # shellcheck source=lane_scope_lib.sh
 . "$(dirname "${BASH_SOURCE[0]}")/lane_scope_lib.sh"
 
-lanes=(); declare -A wave_of=() own_of=() union_of=() waves=() seen=()
+lanes=(); declare -A wave_of=() own_of=() union_of=() waves=() seen=() items_of=() except_of=()
 re=' · wave W([0-9]+)'
 for f in "$impl"/*.md; do
   [ -f "$f" ] || continue
@@ -51,9 +59,32 @@ for f in "$impl"/*.md; do
   waves[$w]=1
   own_of[$lane]=$own
   union_of[$lane]=$(globs 'Union:' 's/.*Union://')
+  # Items: `## <name>-<number>` then a space or the end of the line, outside ``` fences (the rule of acceptance.py).
+  items_of[$lane]=$(awk '/^[[:space:]]*```/ { f = !f; next }
+    !f && /^## +[A-Za-z0-9_-]+-[0-9]+([[:space:]]|$)/ { n++ } END { print n + 0 }' "$f")
+  # lane_head keeps only the scope lines: the Exception: line is read from the file's own header.
+  except_of[$lane]=0
+  sed -n '1,/^## /p' "$f" | grep -qE '^Exception:[[:space:]]*[^[:space:]]' && except_of[$lane]=1
 done
 
 mapfile -t tracked < <(git -C "$root" -c core.quotepath=off ls-files)
+declare -A is_tracked=()
+for c in "${tracked[@]}"; do [ -z "$c" ] || is_tracked[$c]=1; done
+
+# Files of a lane's `Owns:`: the tracked files its tokens match, plus each token with no glob character that is
+# not tracked (a new file).
+owned_files() {
+  local -a toks; local c n=0; local -A counted=()
+  mapfile -t toks <<< "${own_of[$1]}"
+  for c in "${tracked[@]}"; do
+    [ -n "$c" ] && matches "$c" "${toks[@]}" && { counted[$c]=1; n=$((n + 1)); }
+  done
+  for c in "${toks[@]}"; do
+    case $c in ''|*[*?[]*) continue ;; esac
+    [ -n "${is_tracked[$c]:-}" ] || [ -n "${counted[$c]:-}" ] || { counted[$c]=1; n=$((n + 1)); }
+  done
+  echo "$n"
+}
 
 # Owned by both lanes of the pair (own_a, own_b) and not a union file of both (union_a, union_b).
 overlap() {
@@ -63,7 +94,7 @@ overlap() {
   return 0
 }
 
-total=0
+total=0; above=0
 for w in $(printf '%s\n' "${!waves[@]}" | sort -n); do
   for a in "${lanes[@]}"; do
     [ "${wave_of[$a]}" = "$w" ] || continue
@@ -94,9 +125,19 @@ for w in $(printf '%s\n' "${!waves[@]}" | sort -n); do
       total=$((total + ${#found[@]}))
     done
   done
+  for a in "${lanes[@]}"; do
+    [ "${wave_of[$a]}" = "$w" ] && [ "${except_of[$a]}" = 0 ] || continue
+    k=${items_of[$a]}; m=$(owned_files "$a")
+    [ "$k" -gt 6 ] || [ "$m" -gt 15 ] || continue
+    say "CEILING: W$w · $a · $k items, $m files"
+    above=$((above + 1))
+  done
 done
 
-if [ "$total" -gt 0 ]; then
+if [ "$above" -gt 0 ]; then
+  say "PLAN LINT FAILED: $total overlap(s), $above lane(s) above the ceiling"
+  exit 1
+elif [ "$total" -gt 0 ]; then
   say "PLAN LINT FAILED: $total overlap(s)"
   exit 1
 fi
