@@ -255,6 +255,49 @@ def _git_call(words, cwd):
 HEREDOC = re.compile(r'<<(-?)\s*(?:\'([^\'\n]*)\'|"([^"\n]*)"|([^\s;&|<>()]+))')
 
 
+def _heredoc_end(text, m):
+    """The index after the body of the heredoc `m` (a `HEREDOC` match), past its delimiter line; `len(text)` when no
+    newline follows the match or the body never closes. `<<-` accepts leading tabs before the delimiter."""
+    delimiter = next(g for g in m.group(2, 3, 4) if g is not None)
+    tabs, n = m.group(1) == '-', len(text)
+    start = text.find('\n', m.end())
+    if start < 0:
+        return n
+    offset = start + 1
+    for line in text[start + 1:].split('\n'):
+        offset += len(line) + 1
+        if (line.lstrip('\t') if tabs else line) == delimiter:
+            return min(offset, n)
+    return n
+
+
+def _closing(text, j):
+    """(index after the `)` that closes a substitution whose body starts at `j`, True), or (len(text), False).
+    Parentheses inside quotes or inside a heredoc body do not count."""
+    n, level, double = len(text), 1, False
+    while j < n:
+        c = text[j]
+        if c == '\\':
+            j += 2
+        elif c == '"':
+            double = not double
+            j += 1
+        elif double:
+            j = _closing(text, j + 2)[0] if text.startswith('$(', j) else j + 1
+        elif c == "'":
+            end = text.find("'", j + 1)
+            j = n if end < 0 else end + 1
+        elif text.startswith('<<', j) and not text.startswith('<<<', j):
+            m = HEREDOC.match(text, j)
+            j = _heredoc_end(text, m) if m else j + 2
+        else:
+            level += {'(': 1, ')': -1}.get(c, 0)
+            j += 1
+            if not level:
+                return j, True
+    return n, False
+
+
 def _substitutions(text):
     """The command substitutions the shell would run in `text`: the text between backquotes and inside `$( … )`,
     unquoted or inside double quotes. Single quotes, a comment and the body of a heredoc with a quoted delimiter
@@ -275,11 +318,8 @@ def _substitutions(text):
             out.append(text[i + 1:] if end < 0 else text[i + 1:end])
             i = n if end < 0 else end + 1
         elif text.startswith('$(', i) and not text.startswith('$((', i):
-            level, j = 1, i + 2
-            while j < n and level:
-                level += {'(': 1, ')': -1}.get(text[j], 0)
-                j += 1
-            out.append(text[i + 2:j - 1 if not level else j])
+            j, closed = _closing(text, i + 2)
+            out.append(text[i + 2:j - 1 if closed else j])
             i = j
         elif not double and c == '#' and (i == 0 or text[i - 1] in ' \t\n;&|()'):
             end = text.find('\n', i)
@@ -288,15 +328,7 @@ def _substitutions(text):
             m = HEREDOC.match(text, i)
             i = m.end() if m else i + 2
             if m and m.group(4) is None:  # quoted delimiter: skip the body up to its closing line
-                delimiter, tabs = m.group(2) if m.group(2) is not None else m.group(3), m.group(1) == '-'
-                start = text.find('\n', i)
-                lines = text[start + 1:].split('\n') if start >= 0 else []
-                offset = start + 1
-                for line in lines:
-                    offset += len(line) + 1
-                    if (line.lstrip('\t') if tabs else line) == delimiter:
-                        break
-                i = n if start < 0 else min(offset, n)
+                i = _heredoc_end(text, m)
         else:
             i += 1
     return out

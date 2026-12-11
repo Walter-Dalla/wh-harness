@@ -332,6 +332,17 @@ class GuardBashTest(GuardCase):
         self.assertPass(self.bash('git add . && git commit -m a && git push origin main'))
         self.assertEqual(len(self.calls()), 2)
 
+    def test_a_heredoc_body_inside_a_substitution_does_not_close_it(self):
+        """A `)` in a commit message written through a heredoc does not end the `$( … )` around it."""
+        body = 'fix (a) thing :) and `git commit --no-verify`\nEOF\n)"'
+        msg = 'git commit -m "$(cat <<\'EOF\'\n' + body
+        self.assertPass(self.bash(msg))
+        self.assertEqual(len(self.calls()), 1)
+        for command in (msg + ' --no-verify', msg + '\ngit push --no-verify', 'git commit -m "$(cat <<EOF\n' + body,
+                        'echo "$(echo ")" ; git push --no-verify)"'):
+            with self.subTest(command=command):
+                self.assertIn('--no-verify', self.reason(self.bash(command)))
+
 
 class GuardFilesTest(GuardCase):
     def setUp(self):
