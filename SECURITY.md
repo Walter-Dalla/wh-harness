@@ -19,3 +19,7 @@ You should get a first answer within 7 days. Once a fix is released, the advisor
 ## Scope
 
 The plugin runs shell and Python scripts and a `UserPromptSubmit` hook on the user's machine, and it drives agents that edit code and open pull requests. Reports of particular interest: command injection through file names, branch names or profile contents; a script that writes outside the repository or its worktrees; the hook leaking content it should not add to the prompt.
+
+### Trust model
+
+By design, the harness runs shell commands it reads from the repository being worked on: the `## Commands` keys of `.claude/profile/implementation.md` (run by `profile_run.sh`) and the `Acceptance` command of each plan or lane item (run by `acceptance.py`), which the agents write from the profile and from the pending files. Those files are executable input, the same as the repository's own build scripts: adopt the harness only in repositories you trust. A command that runs because it was written in one of those files is the intended model, not a vulnerability; a command that runs from a file name, a branch name or text the harness was only meant to read is one.

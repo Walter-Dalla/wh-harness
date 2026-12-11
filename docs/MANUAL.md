@@ -62,6 +62,7 @@ Practical consequences:
 - **Target size:** `_common.md` ≤ 40 lines, `<skill>.md` ≤ 60. The excess becomes a repo doc the profile points at.
 - **No shadowing:** the plugin's skills have a prefix (`/wh:implementation`), so a project skill with the short name (`<repo>/.claude/skills/implementation/`) coexists with it, but confuses. When migrating a project that already had its own skills, their facts move into the profile and the old folder leaves (`git rm -r .claude/skills/<skill>`).
 - **Worktrees:** the profile is versioned, so every agent worktree is born with it.
+- **Profile commands run as code.** `profile_run.sh` and `acceptance.py` run the commands of the profile and of the plan with `bash -c`: adopt the harness only in a repository you trust (`SECURITY.md`, Trust model).
 
 ---
 
