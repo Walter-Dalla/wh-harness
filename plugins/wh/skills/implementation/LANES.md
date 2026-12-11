@@ -40,6 +40,7 @@ Branch: impl/<slug>-<lane>. Base: impl/<slug> @ <hash>. Remote: <remote>.
 Commands: profile § Worktree commands before the 1st command; git = <absolute path from phase 1> -C <worktree> …, one command per call.
 Port: <port or —>. Board: <root>/.impl/<slug>/BOARD.md.
 Retro: <root>/.impl/<slug>/retros/<lane>.md. Checkpoint: <root>/.impl/<slug>/progress/<lane>.md.
+Known red: <root>/.impl/<slug>/known-red.md, or — (reds already at the base of the wave: reported, never bisected).
 Continuation: <"from scratch" | previous checkpoint + branch to continue from + what changed in the base or the lane since then + "read <root>/.impl/<slug>/agent_chat/*-<lane>-*.md">.
 ```
 

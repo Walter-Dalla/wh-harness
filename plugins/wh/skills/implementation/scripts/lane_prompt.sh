@@ -10,11 +10,13 @@
 # `Profile:` is the copy in the integration worktree (.claude/worktrees/impl-<slug>) when it has one: the clone's
 # checkout stays on <main> and its profile goes stale as soon as a lane updates it.
 # Run at the repository root (any branch). Without --qa: the lane prompt (needs .impl/<slug>/<lane>.md and the
-# branch impl/<slug>; the port is the word after `port ` on the lane file's first line, else —).
+# branch impl/<slug>; the port is the word after `port ` on the lane file's first line, else —). `Known red:` is
+# .impl/<slug>/known-red.md when the orchestrator wrote one (not empty): reds already at the base; else —.
 # --qa with a lane: fetches <remote>, writes `git diff <merge-base>...<remote>/impl/<slug>-<lane>` to
 # .impl/<slug>/qa/<lane>.diff and prints the code QA prompt. --qa code: the same over <remote>/impl/<slug> against
 # <main> (no lane file). --qa final: fetches and prints the final QA prompt (no diff). --retro no (QA prompts): the
-# `Retro:` field is `—` and the QA writes no retro (small task).
+# `Retro:` field is `—` and the QA writes no retro (small task). --retest (QA prompts): `Output:` and `Retro:` are
+# qa/<lane>-retest.md and retros/qa-<lane>-retest.md, never the first run's files.
 # Exit 1 with `LANE_PROMPT FAILED: <reason>`: bad call, not the root, lane file missing, ref missing.
 set -u
 
@@ -82,11 +84,14 @@ if [ "$qa" = 0 ]; then
   echo "Commands: profile § Worktree commands before the 1st command; git = $gitbin -C <worktree> …, one command per call."
   echo "Port: $port. Board: $impl/BOARD.md."
   echo "Retro: $impl/retros/$lane.md. Checkpoint: $impl/progress/$lane.md."
+  known=—; [ -s "$impl/known-red.md" ] && known=$impl/known-red.md
+  echo "Known red: $known."
   echo "Continuation: $continuation."
   exit 0
 fi
 
 case $lane in code|final) ;; *) [ -f "$lanefile" ] || fail "lane file $lanefile missing" ;; esac
+run=; [ "$retest" = no ] || run=-retest  # a retest never writes over the first run's output and retro
 git fetch -q "$remote" >/dev/null 2>&1 || fail "git fetch $remote failed"
 
 if [ "$lane" = final ]; then
@@ -94,8 +99,8 @@ if [ "$lane" = final ]; then
   echo "PLUGIN_ROOT=$plugin"
   echo "Mode: final. Task: $slug. Repo: $root. $profile Plan: $impl/PLAN.md."
   echo "Branch: impl/$slug @ $tip. Diff base: $main. Remote: $remote. Touched areas: $areas."
-  retrofile=$impl/retros/qa-final.md; [ "$retro" = yes ] || retrofile=—
-  echo "Output: $impl/qa/final.md. Retro: $retrofile."
+  retrofile=$impl/retros/qa-final$run.md; [ "$retro" = yes ] || retrofile=—
+  echo "Output: $impl/qa/final$run.md. Retro: $retrofile."
   echo "Commands: profile § Worktree commands before the 1st command; git = $gitbin -C <worktree> …, one command per call."
   echo "Retest: $retest."
   echo "Verify: $verify."
@@ -119,7 +124,7 @@ git -c core.quotepath=off diff --no-color --no-ext-diff --src-prefix=a/ --dst-pr
 echo "PLUGIN_ROOT=$plugin"
 echo "Mode: code. Task: $slug. Repo: $root. $profile Plan: $impl/PLAN.md. Lane: $lanelabel."
 echo "Branch: $branch @ $tip. Diff base: $base. Remote: $remote. Diff: $diff."
-retrofile=$impl/retros/qa-$lane.md; [ "$retro" = yes ] || retrofile=—
-echo "Output: $impl/qa/$lane.md. Retro: $retrofile."
+retrofile=$impl/retros/qa-$lane$run.md; [ "$retro" = yes ] || retrofile=—
+echo "Output: $impl/qa/$lane$run.md. Retro: $retrofile."
 echo "Commands: git = $gitbin -C $root …, one command per call."
 echo "Retest: $retest."

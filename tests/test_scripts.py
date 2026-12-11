@@ -290,7 +290,7 @@ class ScriptsTest(unittest.TestCase):
         self.assertEqual(env['PROFILE'], 'missing')
         self.assertEqual(env['INTWT'], os.path.join(os.path.realpath(self.repo), '.claude', 'worktrees', 'impl-demo'))
         self.assertEqual(git(env['INTWT'], 'branch', '--show-current'), 'impl/demo')
-        for sub in ('qa', 'retros', 'progress', 'acceptance', 'agent_chat'):
+        for sub in ('qa', 'retros', 'progress', 'acceptance', 'agent_chat', 'proto'):
             self.assertTrue(os.path.isdir(os.path.join(self.repo, '.impl', 'demo', sub)), sub)
         self.assertTrue(os.path.isfile(env['BOARD']))
         with open(os.path.join(self.repo, '.git', 'info', 'exclude'), encoding='utf-8') as fh:
@@ -763,6 +763,67 @@ class ScriptsTest(unittest.TestCase):
         self.assertIn('.lock is held', out)
         self.assertEqual(len([n for n in os.listdir(chat) if n.endswith('.md')]), 8)
         self.assertTrue(os.path.isfile(os.path.join(chat, '.lock')))
+
+    def test_retro_path_warns_when_check_ignore_fails(self):
+        retro = os.path.join(ROOT, 'plugins', 'wh', 'skills', 'retro', 'scripts', 'retro_path.sh')
+        real_git = shutil.which('git')
+        bindir = os.path.join(self.tmp, 'bin')
+        os.makedirs(bindir)
+        fake = os.path.join(bindir, 'git')
+        with open(fake, 'w', encoding='utf-8') as fh:  # exit 128 for check-ignore, the real git otherwise
+            fh.write('#!/usr/bin/env bash\n'
+                     'for a in "$@"; do [ "$a" = check-ignore ] && exit 128; done\n'
+                     f'exec {real_git} "$@"\n')
+        os.chmod(fake, 0o755)
+        p = subprocess.run(['bash', retro], cwd=self.repo, capture_output=True, text=True,
+                           env=dict(GIT_ENV, PATH=bindir + os.pathsep + os.environ.get('PATH', '')))
+        self.assertEqual(p.returncode, 0, p.stdout + p.stderr)
+        real = os.path.realpath(self.repo)
+        self.assertRegex(p.stdout, '^' + re.escape(real) + r'/retro/\d{4}-\d\d-\d\d-\d{6}\.md\n$')
+        self.assertIn('git check-ignore failed (exit 128)', p.stderr)
+        exclude = os.path.join(self.repo, '.git', 'info', 'exclude')
+        lines = []
+        if os.path.exists(exclude):
+            with open(exclude, encoding='utf-8') as fh:
+                lines = fh.read().splitlines()
+        self.assertNotIn('/retro/', lines)
+
+    def test_impl_env_lists_open_impl_prs(self):
+        self.bare_remote()
+        bindir = os.path.join(self.tmp, 'bin')
+        os.makedirs(bindir)
+        fake = os.path.join(bindir, 'gh')
+        calls = os.path.join(self.tmp, 'gh-calls')
+
+        def fake_gh(pr_list):
+            with open(fake, 'w', encoding='utf-8') as fh:
+                fh.write('#!/usr/bin/env bash\n'
+                         '[ "$1 $2" = "repo view" ] && exit 0\n'
+                         f'if [ "$1 $2" = "pr list" ]; then printf \'%s\\n\' "$*" >> {calls}; {pr_list}; fi\n'
+                         'exit 1\n')
+            os.chmod(fake, 0o755)
+
+        path = bindir + ':/usr/bin:/bin'
+        fake_gh("printf '12 impl/site\\n15 impl/other\\n'; exit 0")  # what the real one prints after the jq filter
+        code, out = run(ENV, self.repo, 'demo', '--no-pull', PATH=path)
+        self.assertEqual(code, 0, out)
+        lines = out.splitlines()
+        i = lines.index('PR_MODE=github')
+        self.assertEqual(lines[i + 1:i + 3], ['OPEN_PR=12 impl/site', 'OPEN_PR=15 impl/other'])
+        self.assertEqual(len([l for l in lines if l.startswith('OPEN_PR=')]), 2)
+        with open(os.path.join(self.repo, '.impl', 'demo', 'env'), encoding='utf-8') as fh:
+            self.assertEqual(fh.read(), out.replace('ENV OK\n', ''))
+        with open(calls, encoding='utf-8') as fh:
+            call = fh.read()
+        self.assertIn('--state open', call)
+        self.assertIn('startswith("impl/")', call)  # the filter on impl/ heads is in the call
+
+        fake_gh('exit 1')  # a failing gh pr list: no line, never ENV FAILED
+        code, out = run(ENV, self.repo, 'demo', '--no-pull', PATH=path)
+        self.assertEqual(code, 0, out)
+        self.assertIn('PR_MODE=github\n', out)
+        self.assertNotIn('OPEN_PR=', out)
+        self.assertTrue(out.endswith('ENV OK\n'), out)
 
 
 if __name__ == '__main__':
