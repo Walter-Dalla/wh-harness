@@ -24,6 +24,7 @@
 // `CDP FAILED: <reason>`: bad call, bad steps file, no browser, Node without WebSocket.
 // Browser: $CHROME, else the newest ~/.cache/ms-playwright/chromium_headless_shell-*, else chromium,
 // chromium-browser or google-chrome on the PATH. A "shot" path is relative to the current directory.
+// WH_CDP_STARTUP_MS=<ms>: replaces the 15000 ms floor of the wait for the browser's debugging port (tests).
 import { spawn } from 'node:child_process';
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
 import { homedir, tmpdir } from 'node:os';
@@ -98,6 +99,15 @@ function findBrowser() {
   return die('no browser: set CHROME, or install one (npx playwright install chromium-headless-shell)');
 }
 
+/** The floor of the wait for the debugging port: WH_CDP_STARTUP_MS when set, else 15000 ms. */
+function startupFloor() {
+  const raw = process.env.WH_CDP_STARTUP_MS;
+  if (raw === undefined || raw === '') return 15000;
+  const ms = Number(raw);
+  if (!Number.isInteger(ms) || ms <= 0) die(`WH_CDP_STARTUP_MS '${raw}' is not a positive number of milliseconds`);
+  return ms;
+}
+
 async function connect(bin, timeout) {
   const profile = mkdtempSync(join(tmpdir(), 'wh-cdp-'));
   folders.push(profile);
@@ -105,20 +115,28 @@ async function connect(bin, timeout) {
   if (!basename(bin).includes('headless-shell')) args.unshift('--headless=new');
   const browser = spawn(bin, args, { stdio: ['ignore', 'ignore', 'pipe'], detached: true });
   children.push(browser);
+  const startup = Math.max(timeout, startupFloor());
   const url = await new Promise((done) => {
     let seen = '';
-    browser.stderr.on('data', (chunk) => { seen += chunk; const hit = /DevTools listening on (ws:\S+)/.exec(seen); if (hit) done(hit[1]); });
+    // Cleared once the URL is seen: it guards the start-up only, never the steps.
+    const watchdog = setTimeout(() => die(`${bin} did not open the debugging port in ${startup} ms`), startup);
+    watchdog.unref();
+    browser.stderr.on('data', (chunk) => {
+      seen += chunk;
+      const hit = /DevTools listening on (ws:\S+)/.exec(seen);
+      if (hit) { clearTimeout(watchdog); done(hit[1]); }
+    });
     browser.on('error', (err) => die(`cannot start ${bin}: ${err.message}`));
     browser.on('exit', (code) => die(`${bin} exited (${code}) before opening the debugging port: ${short(seen.trim(), 200)}`));
-    setTimeout(() => die(`${bin} did not open the debugging port in ${Math.max(timeout, 15000)} ms`), Math.max(timeout, 15000)).unref();
   });
   browser.removeAllListeners('exit');
   const exited = new Promise((done) => browser.once('exit', done));
   const socket = new WebSocket(url);
-  await new Promise((done) => {
-    socket.addEventListener('open', done);
-    socket.addEventListener('error', () => die('the WebSocket to the browser failed'));
-  });
+  // Set by close(): from then on the socket may fail or close as the browser quits, and the verdict is already printed.
+  let closing = false;
+  socket.addEventListener('error', () => { if (!closing) die('the WebSocket to the browser failed'); });
+  socket.addEventListener('close', () => { if (!closing) die('the WebSocket to the browser closed'); });
+  await new Promise((done) => socket.addEventListener('open', done));
   let last = 0;
   const pending = new Map();
   const listeners = new Set();
@@ -155,6 +173,7 @@ async function connect(bin, timeout) {
   };
   /** Asks the browser to quit and waits for it, so nothing is still writing to its profile folder at exit. */
   const close = async () => {
+    closing = true;
     send('Browser.close').catch(() => {});
     await Promise.race([exited, sleep(2000)]);
   };
