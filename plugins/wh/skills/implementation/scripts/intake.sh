@@ -21,6 +21,8 @@
 set -u
 
 fail() { echo "INTAKE FAILED: $*"; exit 1; }
+# The lowercase expansion below needs bash 4 (macOS ships 3.2).
+[ "${BASH_VERSINFO[0]}" -ge 4 ] || fail "bash 4 or newer needed (this is $BASH_VERSION)"
 usage() { echo "INTAKE FAILED: usage: intake.sh <root> [--dir <folder>] [--no-plan] [<P-NNN | path.md | text>…] | intake.sh <root> [--dir <folder>] --next"; exit 2; }
 is_open() { [ -f "$1" ] && head -n 10 "$1" | grep -qE '^status:[[:space:]]*open[[:space:]]*$'; }
 

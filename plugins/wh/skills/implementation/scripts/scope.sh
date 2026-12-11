@@ -10,6 +10,8 @@
 # "OUTSIDE: <file> (cited below the header: move it to the May touch line)".
 # --classify: one line per changed file, "OWN: …", "UNION: …", "MAY: …" or "OUTSIDE: …" (same precedence), exit 0.
 set -u
+# mapfile needs bash 4 (macOS ships 3.2).
+[ "${BASH_VERSINFO[0]}" -ge 4 ] || { echo "SCOPE FAILED: bash 4 or newer needed (this is $BASH_VERSION)"; exit 2; }
 classify=0
 if [ "${1:-}" = --classify ]; then classify=1; shift; fi
 lane=${1:?lane file}; base=${2:?base}; ref=${3:-HEAD}

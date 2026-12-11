@@ -859,6 +859,43 @@ class ScriptsTest(unittest.TestCase):
         code, out = run(SCOPE, self.repo, '--classify', lane, self.base)
         self.assertIn('OUTSIDE: docs/guide.md\n', out)  # --classify keeps its format
 
+    def test_every_runnable_script_is_executable_in_the_index(self):
+        p = subprocess.run(['git', 'ls-files', '-s', '--', 'plugins/wh/skills'], cwd=ROOT, capture_output=True, text=True)
+        if p.returncode != 0:
+            self.skipTest('the tests do not run inside a git checkout')
+        script = re.compile(r'^plugins/wh/skills/[^/]+/scripts/[^/]+\.sh$')
+        modes = {}
+        for line in p.stdout.splitlines():
+            meta, path = line.split('\t', 1)
+            if script.match(path) and not path.endswith('/lane_scope_lib.sh'):  # the lib is sourced, never run
+                modes[path] = meta.split()[0]
+        self.assertTrue(modes, p.stdout)
+        self.assertEqual({path: mode for path, mode in modes.items() if mode != '100755'}, {})
+
+    def test_scripts_that_need_bash_4_say_so(self):
+        bash4 = re.compile(r'\b(mapfile|readarray)\b|\bdeclare\s+-[A-Za-z]*A'
+                           r'|\$\{[#!]?[A-Za-z_][A-Za-z0-9_]*(\[[^]]*\])?(\^\^|,,|\^|,)')
+        skills = os.path.join(ROOT, 'plugins', 'wh', 'skills')
+        checked = 0
+        for skill in sorted(os.listdir(skills)):
+            folder = os.path.join(skills, skill, 'scripts')
+            if not os.path.isdir(folder):
+                continue
+            for name in sorted(os.listdir(folder)):
+                if not name.endswith('.sh'):
+                    continue
+                with open(os.path.join(folder, name), encoding='utf-8') as fh:
+                    code = fh.read().splitlines()
+                uses = [i for i, l in enumerate(code) if not l.lstrip().startswith('#') and bash4.search(l)]
+                if not uses:
+                    continue
+                checked += 1
+                checks = [i for i, l in enumerate(code) if 'BASH_VERSINFO' in l and not l.lstrip().startswith('#')]
+                self.assertTrue(checks and checks[0] < uses[0],
+                                '%s/%s: bash 4 feature on line %d with no BASH_VERSINFO check above it'
+                                % (skill, name, uses[0] + 1))
+        self.assertGreaterEqual(checked, 3)  # scope.sh, plan_lint.sh, intake.sh at least
+
 
 if __name__ == '__main__':
     unittest.main()

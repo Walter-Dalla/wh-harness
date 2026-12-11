@@ -22,6 +22,8 @@ trap '' PIPE
 
 say() { printf '%s\n' "$*" 2>/dev/null; return 0; }
 fail() { say "PLAN_LINT FAILED: $*"; exit 2; }
+# declare -A and mapfile need bash 4 (macOS ships 3.2).
+[ "${BASH_VERSINFO[0]}" -ge 4 ] || fail "bash 4 or newer needed (this is $BASH_VERSION)"
 
 [ $# -eq 2 ] && [ -n "$1" ] && [ -n "$2" ] || fail "usage: plan_lint.sh <root> <slug>"
 root=$1; slug=$2
