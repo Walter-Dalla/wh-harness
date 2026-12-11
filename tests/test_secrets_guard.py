@@ -512,6 +512,63 @@ class GuardFilesTest(GuardCase):
             with self.subTest(path=path):
                 self.assertPass(self.run_guard(self.event('Read', file_path=os.path.join(self.repo, path))))
 
+    def test_a_url_with_an_empty_user_is_denied(self):
+        path = os.path.join(self.repo, 'conf.yml')
+        proc = self.write(path, 'redis://:' + self.VALUE + '@cache.local:6379')
+        self.assertIn('(credentials in a URL)', self.reason(proc))
+        self.assertNotIn(self.VALUE, proc.stdout + proc.stderr)
+        for line in ('http://host:80/path', 'redis://:${REDIS_PW}@cache.local:6379', 'redis://:<value>@cache.local'):
+            with self.subTest(line=line):
+                self.assertPass(self.write(path, line))
+
+    def test_dockerfile_lines_and_option_values_are_literals(self):
+        key, v = PW.upper(), self.VALUE
+        denied = [
+            ('Dockerfile', 'ENV DB_' + key + '=' + v), ('Dockerfile', 'ARG ' + key + '=' + v),
+            ('Dockerfile', 'env db_' + PW + '=' + v), ('run.sh', 'cmd --' + PW + '=' + v),
+            ('run.sh', 'mysql --' + PW + '=' + v + ' -u root db'), ('run.sh', 'cmd --db-' + PW + '=' + v),
+            ('run.sh', 'tool -' + PW + '=' + v + ' x'),
+        ]
+        for name, line in denied:
+            with self.subTest(file=name, line=line):
+                proc = self.write(os.path.join(self.repo, name), line)
+                self.assertIn('(password assignment)', self.reason(proc))
+                self.assertNotIn(v, proc.stdout + proc.stderr)
+        passing = [
+            ('Dockerfile', 'ENV DB_' + key + '=$DB_' + key), ('Dockerfile', 'ARG ' + key + '=changeme'),
+            ('Dockerfile', 'ARG ' + key), ('run.sh', 'cmd --' + PW + '=$PW'), ('run.sh', 'cmd --' + PW + '="$PW"'),
+            ('run.sh', 'cmd --' + PW + '=<' + PW + '>'), ('app.py', 'cmd = f"--' + PW + '={pw}"'),
+        ]
+        for name, line in passing:
+            with self.subTest(file=name, line=line):
+                self.assertPass(self.write(os.path.join(self.repo, name), line))
+
+    def test_a_label_inside_a_string_is_not_an_assignment(self):
+        label, v = PW.capitalize() + ': ', self.VALUE
+        passing = [
+            ('run.sh', 'read -sp "' + label + '" PASS; echo "$PASS"'),
+            ('a.py', 'pw = getpass.getpass("' + label + '"); print("x")'),
+            ('a.js', 'console.log("' + label + '" + pw + "!")'),
+            ('a.js', "console.log('" + label + "' + pw + '!')"),
+            ('a.py', 'p.add_argument("--pw", help="' + label + '", default="x")'),
+            ('a.py', 'print("' + label + '", end="")'),
+            ('a.py', 'print("' + PW + '=" + pw + ".")'),
+        ]
+        for name, line in passing:
+            with self.subTest(file=name, line=line):
+                self.assertPass(self.write(os.path.join(self.repo, name), line))
+        denied = [
+            ('conf.yml', PW + ': "' + v + '"'), ('app.json', '{"' + PW + '": "' + v + '"}'),
+            ('app.py', "cfg = {'" + PW + "': '" + v + "'}"), ('app.py', 'q = "set ' + PW + "='" + v + "'\""),
+            ('notes.md', "don't set " + PW + ": '" + v + "'"),
+            ('app.cfg', 'Server=x;' + PW.capitalize() + '=' + v + ';'),
+        ]
+        for name, line in denied:
+            with self.subTest(file=name, line=line):
+                proc = self.write(os.path.join(self.repo, name), line)
+                self.assertIn('(password assignment)', self.reason(proc))
+                self.assertNotIn(v, proc.stdout + proc.stderr)
+
 
 class GuardRangeTest(GuardCase):
     def setUp(self):
