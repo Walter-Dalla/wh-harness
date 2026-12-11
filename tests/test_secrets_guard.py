@@ -386,7 +386,7 @@ class GuardFilesTest(GuardCase):
         """QA-guard-02: a password name with no literal value is ordinary work, in code and in config."""
         env_var = 'os.environ["' + PW.upper() + '"]'
         cases = [
-            ('run.sh', 'PWD=/home/x'), ('run.sh', 'OLDPWD=/a'), ('run.sh', 'cd "$PWD"'), ('conf.yml', 'pwd: /srv'),
+            ('run.sh', 'PWD=/srv/x'), ('run.sh', 'OLDPWD=/a'), ('run.sh', 'cd "$PWD"'), ('conf.yml', 'pwd: /srv'),
             ('app.py', 'def login(user, ' + PW + ': str):'), ('app.py', PW + '=' + env_var),
             ('app.py', PW + '=args.' + PW), ('app.py', PW + ' = os.getenv("DB_PASS")'),
             ('app.py', PW + ' = ' + 'pw_value'),
