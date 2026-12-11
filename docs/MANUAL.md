@@ -223,7 +223,7 @@ In a new project, the short path is `/wh:adopt` at the root: it runs the diagnos
    }
    ```
 
-   To pin a version, add `"ref": "<tag>"` to the `source`, with a tag that exists (`git tag` in the harness). Without `ref`, the project follows `main`.
+   To pin a version, pin the marketplace to a commit: the harness publishes no release tags, so use the full SHA of the commit on `main` that bumped `version` to the release you want, in the field of the `source` your Claude Code version takes a commit in (the Claude Code marketplace reference lists them), or keep a fork at that commit. Without a pin, the project follows `main`.
 8. **Project agents** (`/wh:adopt agents`). Copy `plugins/wh/skills/adopt/templates/agents/Explore.md` and `Plan.md` to `<repo>/.claude/agents/`. A project agent with the same name as a native one wins (verified with `Explore` on Claude Code 2.1.319: a custom `model: sonnet` copy answered where the native runs on Haiku); a plugin agent gets the `wh:` namespace and does not replace the native, which is why the copy lives in the project. The copies follow the repo's rules the natives never see: CodeGraph navigation and the glossary and feature map read from `.claude/profile/` (the `prompt-graph` hook is `UserPromptSubmit`: it enriches the main session only, never a subagent's prompt), certainty marks (`[code file:line]`, `[doc file]`, `[inferred]`, `[undetermined]`) and the impact radius in `Plan`. `Explore` runs on `haiku`, `Plan` on `fable` with `effort: medium` (same as `impl-enrich`). The template carries no project fact; its `<!-- wh-template: <name> <n> -->` marker is what `check.py` compares (`MISSING`, `OUTDATED`, or `WARN` for an owner's file without a marker, never overwritten). Not overridden: `general-purpose` (the fallback of everything, tools `*`), `claude-code-guide`, `statusline-setup`.
 9. **Validate** before opening a session (see §6). Then commit `.claude/profile/`, `.claude/agents/` and `.claude/settings.json`.
 10. **Open a new session.** Hooks, plugins and agents load at session start.
@@ -414,7 +414,7 @@ To turn off in one session only: `WH_PROMPT_GRAPH=0 claude`. To turn off in the 
 
 2. Create `plugins/wh/skills/<name>/PROFILE.md` with the template of the `##` sections the skill needs.
 3. In the skill body, cite `profile § <Section>`, never a command. Handle `PROFILE_MISSING` by calling `Skill(wh:profile, "<name>")`. Plugin files: `${CLAUDE_PLUGIN_ROOT}/skills/<name>/…`.
-4. Bump `version` in `plugins/wh/.claude-plugin/plugin.json` and create the tag `v<version>`.
+4. Bump `version` in `plugins/wh/.claude-plugin/plugin.json` (no release tag is created: a project pins by commit, §4 step 7).
 
 **New generic hook:** a script in `plugins/wh/scripts/` and an entry in `plugins/wh/hooks/hooks.json` using `${CLAUDE_PLUGIN_ROOT}`. Whatever depends on the project comes from a file in `.claude/profile/`; without that file, the hook exits silently. A hook never blocks: exceptions go to stderr. Test in `tests/` against `examples/demo/`.
 
