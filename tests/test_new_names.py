@@ -180,6 +180,17 @@ class NewNamesTest(unittest.TestCase):
             'srv/shop.go:2 FieldName', 'srv/shop.go:3 ItemList', 'srv/shop.go:4 PtrMap',
             'src/shop.py:2 Basket', 'src/shop.py:3 owner_name', 'src/shop.py:4 item_list', 'src/shop.py:5 maybe_total'])
 
+    def test_triple_quote_in_a_string_and_a_lone_keyword_argument(self):
+        files = {
+            'src/quotes.py': ["TRIPLE = re.compile(r'\"\"\"|\\'\\'\\'')", "said = 'say \"\"\" twice'", 'def later():',
+                              '    return 1', 'LATER = 1'],
+            'src/call.py': ['run(', '    cmd,', '    timeout=5', ')', 'def build(', '    self,',
+                            '    name_arg: str', '):', '    pass'],
+        }
+        self.assertEqual(self.listed(files, 'quotes.diff'), [
+            'NO GLOSSARY: 5 new names', 'src/quotes.py:1 TRIPLE', 'src/quotes.py:2 said', 'src/quotes.py:3 later',
+            'src/quotes.py:5 LATER', 'src/call.py:5 build'])
+
     def test_markdown_and_lockfiles_are_skipped(self):
         parts = []
         for path in ('docs/guide.md', 'package-lock.json', 'web/yarn.lock', 'pnpm-lock.yaml', 'poetry.lock',

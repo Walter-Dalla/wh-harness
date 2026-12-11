@@ -14,8 +14,10 @@ by its type: `.ts`/`.tsx` `x: T;` (`private`, `readonly`, `?`/`!` allowed) and a
 `val x`/`fun x`; `.go` an indented line of exactly a name and a type, maybe a backquoted tag; `.py` an indented
 annotation with no value (`x: T`); never on a line whose first word is a statement keyword (`STATEMENT`), so a call
 `f(a);`, `return err` or `throw new E(x);` is not one. Calls, keywords, builtins, parameters and words
-inside strings are never names. Comment lines
-(`#`, `//`, `/*`, `*`), trailing `#`/`//` comments and triple-quoted text are not read for new names; `.md` files
+inside strings are never names: a `x=value` with no space around `=` is a keyword argument when its line ends with
+`,` or `)` or the previous code line ends with `(` or `,`, and after such a line no typed member is read. Comment
+lines (`#`, `//`, `/*`, `*`), trailing `#`/`//` comments and triple-quoted text are not read for new names (a triple
+quote inside a one-line '...' or "..." string opens nothing); `.md` files
 and lockfiles (package-lock.json, yarn.lock, pnpm-lock.yaml, poetry.lock, Cargo.lock, go.sum) are skipped. `--range` runs
 `<git> diff <base>...<ref>` in the current directory. Covered: the identifier's normalized form, or any contiguous
 run of its words (split at `_` and at lower-to-upper camelCase boundaries), equals a business or code alias of the
@@ -105,6 +107,28 @@ def parse_args(argv):
     return rng, git, rest
 
 
+def find_triple(body, pos):
+    """The first triple quote of `body` from `pos` that sits outside its one-line '...' and "..." literals (one
+    inside a one-line string opens no docstring), as a match of TRIPLE, or None."""
+    i, literal = pos, None
+    while i < len(body):
+        c = body[i]
+        if c == '\\':
+            i += 2
+            continue
+        if literal:
+            if c == literal:
+                literal = None
+        else:
+            m = TRIPLE.match(body, i)
+            if m:
+                return m
+            if c in '\'"':
+                literal = c
+        i += 1
+    return None
+
+
 def code_part(body, quote):
     """(code text of a new-side line, triple quote still open after it): comment lines, trailing `#`/`//`
     comments and triple-quoted text are dropped, so prose words of comments and docstrings are not names."""
@@ -118,7 +142,7 @@ def code_part(body, quote):
                 return ' '.join(parts), quote
             pos, quote = end + 3, None
             continue
-        m = TRIPLE.search(body, pos)
+        m = find_triple(body, pos)
         if not m:
             parts.append(TRAILING_COMMENT.sub('', body[pos:]))
             return ' '.join(parts), None
@@ -138,9 +162,10 @@ def typed_member(code, path):
     return None
 
 
-def declared(code, path=''):
+def declared(code, path='', in_call=False):
     """Names declared on one line of code of the file at `path` (see the module rule); a keyword argument on a
-    continuation line is not."""
+    continuation line is not: a `name=value` with no space around `=` on a line that ends with `,` or `)`, or that
+    follows a code line ending with `(` or `,` (`in_call`)."""
     m = KEYWORD_DECL.match(code) or SHELL_FUNC.match(code)
     if m:
         names = [m.group(1)]
@@ -149,11 +174,11 @@ def declared(code, path=''):
         if m:
             if m.group(1) in NOT_A_NAME:
                 return []
-            if not m.group(2) and not m.group(3) and code.rstrip().endswith((',', ')')):
+            if not m.group(2) and not m.group(3) and (in_call or code.rstrip().endswith((',', ')'))):
                 return []
             names = [m.group(1)]
-        else:
-            member = typed_member(code, path)
+        else:   # a typed line inside a call or a parameter list is an argument or a parameter
+            member = None if in_call else typed_member(code, path)
             names = [member] if member else []
     return [n for n in names if IDENT.fullmatch(n)]
 
@@ -167,7 +192,7 @@ def new_names(diff):
     """[(path, line, name)] of the new identifiers, in diff order."""
     added, seen, old = [], set(), set()
     path, old_left, new_left, line_no, quote = '', 0, 0, 0, None
-    old_path, skip = '', False
+    old_path, skip, in_call = '', False, False   # in_call: the last new-side code line ends with `(` or `,`
     for line in diff.splitlines():
         if old_left > 0 or new_left > 0:
             tag, body = line[:1], line[1:]
@@ -182,17 +207,21 @@ def new_names(diff):
                 continue
             if tag == '+':
                 code, quote = code_part(body, quote)
-                for name in declared(code, path):
+                for name in declared(code, path, in_call):
                     if name not in seen:
                         seen.add(name)
                         added.append((path, line_no, name))
+                if code.strip():
+                    in_call = code.rstrip().endswith(('(', ','))
                 new_left -= 1
                 line_no += 1
             elif tag == '-':
                 old.update(IDENT.findall(body))
                 old_left -= 1
             elif tag != '\\':
-                quote = code_part(body, quote)[1]
+                code, quote = code_part(body, quote)
+                if code.strip():
+                    in_call = code.rstrip().endswith(('(', ','))
                 old.update(IDENT.findall(body))
                 old_left -= 1
                 new_left -= 1
@@ -204,7 +233,7 @@ def new_names(diff):
         if line.startswith('+++ '):
             path = line[4:].strip()
             path = path[2:] if path.startswith('b/') else path
-            quote = None
+            quote, in_call = None, False
             skip = any(ignored(p) for p in (old_path, path) if p != '/dev/null')
             continue
         m = HUNK.match(line)
@@ -212,6 +241,7 @@ def new_names(diff):
             old_left = 1 if m.group(1) is None else int(m.group(1))
             new_left = 1 if m.group(3) is None else int(m.group(3))
             line_no = int(m.group(2))
+            in_call = False
     return [a for a in added if a[2] not in old]
 
 
