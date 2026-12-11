@@ -14,7 +14,7 @@ Reads the event (`tool_name`, `tool_input`, `cwd`) from stdin. A deny is one JSO
   a comment or a heredoc with a quoted delimiter), at most 3 levels deep. A text the parser cannot read (an
   empty word list for a non-empty text, or the depth limit) that holds `git` and later `commit` or `push` as whole
   words is scanned anyway in the event's `cwd` (a push: `HEAD --not --remotes`, every remote).
-  `--no-verify` (and `-n` on `commit`) is denied. `commit` scans what is staged when the hook runs
+  `--no-verify` (and `-n` on `commit`) is denied, as is a `-c core.hooksPath=…` before the subcommand. `commit` scans what is staged when the hook runs
   (`gitleaks git --pre-commit --staged`): `commit -a` or `commit <paths>` stage at commit time and are not seen here;
   the push scan catches them. `push` scans the commits on no ref of the remote (`--log-opts="<ref> --not
   --remotes=<remote>"`). gitleaks exit 1 with a non-empty report = deny with `<RuleID> · <File>:<StartLine>` of at
@@ -64,6 +64,8 @@ MAX_DEPTH = 3
 MAX_LISTED = 5
 
 NO_VERIFY = 'secrets guard: --no-verify skips the checks of this repository; commit or push without it'
+HOOKS_PATH = ('secrets guard: -c core.hooksPath skips the checks of this repository, as --no-verify does; commit or '
+              'push without it')
 FOUND = ('secrets guard: gitleaks found {n} secret(s): {items}. Remove the value from the change (a placeholder, '
          'or the variable name), then try again; a false positive gets a `gitleaks:allow` comment on its line.')
 CREDENTIAL = ('secrets guard: line {n} of the new text looks like a credential ({name}). Keep the value outside '
@@ -204,18 +206,28 @@ def _shell_inner(words):
 
 
 def _git_call(words, cwd):
-    """('commit'|'push', words after the subcommand, repository) for a `git` command, or None."""
-    repo, i = cwd, 1
+    """('commit'|'push', words after the subcommand, repository, hooks overridden) for a `git` command, or None.
+    Hooks overridden: a `-c core.hooksPath=…` (or `--config-env core.hooksPath=…`) before the subcommand, which skips
+    the repository's hooks as `--no-verify` does."""
+    repo, i, hooks = cwd, 1, False
     while i < len(words) and words[i].startswith('-'):
         w = words[i]
+        value = None
         if w in GIT_ARG_OPTIONS:
-            if w == '-C' and i + 1 < len(words):
-                repo = os.path.join(repo, words[i + 1])
+            value = words[i + 1] if i + 1 < len(words) else ''
+            if w == '-C':
+                repo = os.path.join(repo, value)
             i += 2
         else:
+            if w.startswith('-c') and len(w) > 2:
+                value = w[2:]
+            elif w.startswith('--config-env='):
+                value = w[len('--config-env='):]
             i += 1
+        if w != '-C' and value is not None and value.lower().startswith('core.hookspath'):
+            hooks = True
     if i < len(words) and words[i] in ('commit', 'push'):
-        return words[i], words[i + 1:], repo
+        return words[i], words[i + 1:], repo, hooks
     return None
 
 
@@ -345,7 +357,9 @@ def scan_bash(command, cwd):
     calls, unknown = [], []
     find_calls(command, cwd, 0, calls, unknown)
     scans = []
-    for sub, rest, repo in calls:
+    for sub, rest, repo, hooks in calls:
+        if hooks:
+            return HOOKS_PATH
         if skips_checks(sub, rest):
             return NO_VERIFY
         if sub == 'commit':
@@ -362,6 +376,8 @@ def scan_bash(command, cwd):
             continue
         if '--no-verify' in text:
             return NO_VERIFY
+        if re.search(r'(?i)-c\s*core\.hookspath', text):
+            return HOOKS_PATH
         for sub in subs:
             if sub == 'commit':
                 scans.append(('commit', tuple(COMMIT_SCAN), cwd))

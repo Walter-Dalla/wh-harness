@@ -162,6 +162,18 @@ class GuardBashTest(GuardCase):
                 self.assertIn('--no-verify skips the checks', reason)
         self.assertEqual(self.calls(), [])
 
+    def test_hooks_path_override_is_denied(self):
+        """QA-guard-04: `-c core.hooksPath=…` skips the repository's hooks like --no-verify."""
+        for command in ('git -c core.hooksPath=/dev/null commit -m x', 'git -c CORE.HOOKSPATH= push origin main',
+                        'git -ccore.hooksPath=/tmp/none commit -m x', 'git --config-env=core.hooksPath=H commit',
+                        'git -C . -c user.name=a -c core.hookspath=x commit -m y'):
+            with self.subTest(command=command):
+                self.assertIn('core.hooksPath skips the checks', self.reason(self.bash(command)))
+        self.assertEqual(self.calls(), [])
+        self.assertPass(self.bash('git -c user.name=a commit -m "set core.hooksPath later"'))
+        self.assertPass(self.bash('git config core.hooksPath .githooks'))
+        self.assertEqual(len(self.calls()), 1)
+
     def test_dash_n_is_a_dry_run_on_push_and_a_message_on_commit(self):
         self.assertPass(self.bash('git push -n origin main'))
         self.assertPass(self.bash('git commit -m -n'))
@@ -239,6 +251,7 @@ class GuardBashTest(GuardCase):
         self.assertPass(self.bash('git push "unbalanced'))
         self.assertIn('--log-opts=HEAD --not --remotes', self.calls()[0])
         self.assertIn('--no-verify', self.reason(self.bash('git commit --no-verify -m "x')))
+        self.assertIn('core.hooksPath', self.reason(self.bash('git -c core.hooksPath=/x commit -m "x')))
 
     def test_depth_limit_falls_back_to_the_raw_text(self):
         command = 'eval eval eval eval git commit -m y'
