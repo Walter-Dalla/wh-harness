@@ -129,6 +129,13 @@ class CdpTest(unittest.TestCase):
         ])
         self.assertEqual(code, 0, out)
 
+    def test_click_with_noscroll_leaves_the_page_where_it_is(self):
+        code, out = self.drive([{'goto': self.url}, {'click': '#go', 'noScroll': True}, {'eval': 'scrollY', 'expect': 0}])
+        self.assertEqual(code, 0, out)
+        code, out = self.drive([{'goto': self.url}, {'click': '#far', 'noScroll': True, 'timeout': 300}])
+        self.assertEqual(code, 1, out)
+        self.assertIn('outside the viewport (noScroll)', out)
+
     def test_bad_calls_fail_before_the_browser_starts(self):
         for steps, args, reason in (([{'goto': 'x', 'eval': '1'}], (), 'needs exactly one of'),
                                     ([], (), 'not a non-empty array'),

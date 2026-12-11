@@ -10,7 +10,8 @@
 //   {"storage": {"key": "value"}}             localStorage entries, set before the scripts of every page loaded after it
 //   {"goto": "http://127.0.0.1:5101/path"}    navigate and wait for the load event
 //   {"wait": "<js expression>"}               poll until the expression is truthy (any value: an element counts)
-//   {"click": "<css selector>"}               wait for the element, scroll it into view, click its center (real mouse)
+//   {"click": "<css selector>"}               wait for the element, scroll it to the center of the viewport, click its center (real mouse)
+//     "noScroll": true on a click: no scroll (a sticky header, a position check); the element must already be in view
 //   {"type": ["<css selector>", "text"]}      click the element and insert the text
 //   {"key": "Enter"}                          Enter, Tab, Escape, Backspace, ArrowUp, ArrowDown, ArrowLeft, ArrowRight
 //   {"eval": "<js expression>", "expect": v}  print the value as JSON; with "expect", fail unless it is equal to v
@@ -202,13 +203,16 @@ async function main() {
   };
   const setSize = (size) => { const [width, height] = size.split('x').map(Number); return page('Emulation.setDeviceMetricsOverride', { width, height, deviceScaleFactor: 1, mobile: false }); };
   const setScheme = (value) => page('Emulation.setEmulatedMedia', { features: [{ name: 'prefers-color-scheme', value }] });
-  const box = (selector, ms) => until(`(() => { const e = document.querySelector(${JSON.stringify(selector)}); if (!e) return null;
-    e.scrollIntoView({ block: 'center', inline: 'center', behavior: 'instant' }); const r = e.getBoundingClientRect();
-    return { x: r.x, y: r.y, w: r.width, h: r.height, sx: scrollX, sy: scrollY }; })()`, ms, `no element ${selector}`);
-  const click = async (selector, ms) => {
-    const b = await box(selector, ms);
+  /** Waits for the element and returns its box; it is scrolled to the center of the viewport first unless `noScroll`. */
+  const box = (selector, ms, noScroll = false) => until(`(() => { const e = document.querySelector(${JSON.stringify(selector)}); if (!e) return null;
+    ${noScroll ? '' : "e.scrollIntoView({ block: 'center', inline: 'center', behavior: 'instant' });"} const r = e.getBoundingClientRect();
+    return { x: r.x, y: r.y, w: r.width, h: r.height, sx: scrollX, sy: scrollY, vw: innerWidth, vh: innerHeight }; })()`, ms, `no element ${selector}`);
+  const click = async (selector, ms, noScroll = false) => {
+    const b = await box(selector, ms, noScroll);
     if (!b.w || !b.h) throw new Error(`element ${selector} has no size (hidden?)`);
     const at = { x: b.x + b.w / 2, y: b.y + b.h / 2 };
+    // Without the scroll, a center outside the viewport would receive the click on nothing.
+    if (noScroll && (at.x < 0 || at.y < 0 || at.x >= b.vw || at.y >= b.vh)) throw new Error(`element ${selector} is outside the viewport (noScroll)`);
     await page('Input.dispatchMouseEvent', { type: 'mouseMoved', ...at });
     await page('Input.dispatchMouseEvent', { type: 'mousePressed', button: 'left', clickCount: 1, ...at });
     await page('Input.dispatchMouseEvent', { type: 'mouseReleased', button: 'left', clickCount: 1, ...at });
@@ -235,7 +239,7 @@ async function main() {
       await until(`(async () => !!(await (${step.wait}\n)))()`, ms, `not true: ${step.wait}`);
       return step.wait;
     },
-    click: async (step, ms) => { await click(step.click, ms); return step.click; },
+    click: async (step, ms) => { await click(step.click, ms, step.noScroll === true); return step.click; },
     type: async (step, ms) => {
       const [selector, text] = Array.isArray(step.type) ? step.type : [];
       if (typeof selector !== 'string' || typeof text !== 'string') throw new Error('"type" is ["<selector>", "<text>"]');
