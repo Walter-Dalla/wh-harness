@@ -415,6 +415,14 @@ class ChecarTest(unittest.TestCase):
         code, pares, itens = run(bare)
         self.assertIn(('git', 'WARN'), pares)
 
+    def test_dash_with_a_reason_or_a_source_does_not_warn(self):
+        repo = os.path.join(self.tmp, 'repo')
+        self.write(repo, '.claude/profile/_common.md', '# Common\n\n## Alone\n—\n\n## Spaces\n—  \t\n\n## Blank\n\n—\n\n'
+                   '## Reason\n— (no service) [owner]\n\n## Source\n— [owner]\n\n## Text\nSome fact [owner]\n')
+        _, _, itens = run(repo)
+        dashes = [it['detalhe'] for it in itens if it['item'] == 'profile _common' and it['detalhe'].startswith('sections —')]
+        self.assertEqual(dashes, ['sections —: Alone, Spaces, Blank'])
+
 
 if __name__ == '__main__':
     unittest.main()

@@ -107,7 +107,8 @@ class Check:
         inferred = text.count('[inferred]')
         if inferred:
             self.add('WARN', 'profile ' + name, '%d [inferred] line(s) to confirm with the owner' % inferred)
-        empty = [s for s in headings(text) if re.search(r'^## %s\n+—' % re.escape(s), text, re.M)]
+        # only the dash alone: `— (no service) [owner]` is a decided absence, not an empty section
+        empty = [s for s in headings(text) if re.search(r'^## %s\n+—[ \t]*$' % re.escape(s), text, re.M)]
         if empty:
             self.add('WARN', 'profile ' + name, 'sections —: ' + ', '.join(empty))
 
