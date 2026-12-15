@@ -29,6 +29,7 @@ AGENTS_DIR = os.path.join('.claude', 'agents')
 TEMPLATE_MARK = re.compile(r'<!--\s*wh-template:\s*(\S+)\s+(\d+)\s*-->')
 COMMAND_KEYS = ('build', 'suite', 'typecheck', 'service', 'health')
 COMMAND_LINE = re.compile(r'^(build|suite|typecheck|service|health):[ \t]+(`[^`]+`|—)')
+EDGE = '\'"()[]{},;:'  # punctuation a command glues to a path
 
 
 def headings(text):
@@ -315,9 +316,12 @@ class Check:
             text = read(path)
             if text is None:
                 continue
-            # a span with spaces (a command) is split: each word goes through the same filter as a single token
-            words = {w for span in re.findall(r'`([^`\n]+)`', text) for w in span.split()}
+            # a span with spaces (a command) is split: each word goes through the same filter as a single token,
+            # without the punctuation glued to its ends (`"$(ls src/x)"` cites `src/x`)
+            words = {w.strip(EDGE) for span in re.findall(r'`([^`\n]+)`', text) for w in span.split()}
             for tok in words:
+                if not tok or re.search(r'[\'"()^]', tok):  # still a quote, a parenthesis or a caret: shell or regex text
+                    continue
                 if not re.search(r'[/\\]|\.(md|json|ya?ml|toml|sh|py|cs|ts|js|csproj|sln)$', tok) or re.search(r'[<>*$§{}|…]|^https?:|^[-./~]', tok):
                     continue
                 if tok.strip('/') in ('pending', 'retro'):  # local to the clone (gitignored): absent in a fresh one

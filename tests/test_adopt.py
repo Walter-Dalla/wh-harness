@@ -308,6 +308,24 @@ class ChecarTest(unittest.TestCase):
         for ok in ('src/app.js', '/dev/null', 'scripts/*.sh'):
             self.assertNotIn(ok, link['detalhe'])
 
+    def test_links_strips_punctuation_glued_to_a_command_word(self):
+        """A quote or a parenthesis glued to a word of a command is not part of a path."""
+        repo = os.path.join(self.tmp, 'repo')
+        shutil.copytree(DEMO, repo)
+        self.write(repo, 'src/main/generated/x.txt', 'x\n')
+        self.write(repo, 'CLAUDE.md', '# map\n')
+        path = os.path.join(repo, '.claude', 'profile', 'implementation.md')
+        with open(path, 'a', encoding='utf-8') as fh:
+            fh.write("Item: `sed -n '/^## <id> /,/^## /p' <lane file>`\n"
+                     'Clean: `test -z "$(git status --porcelain src/main/generated)"`\n'
+                     'Gone: `test -z "$(ls src/gone.js)"`\n')
+        _, _, itens = run(repo)
+        link = next(it for it in itens if it['item'] == 'links')
+        self.assertEqual(link['estado'], 'WARN')
+        self.assertIn('.claude/profile/implementation.md → src/gone.js', link['detalhe'])
+        for ok in ("'/^##", '/,/^', 'generated', ')"', 'gone.js)'):
+            self.assertNotIn(ok, link['detalhe'])
+
     def test_guardrail_warns_without_ci_or_pre_commit(self):
         def guardrail(root):
             code, _, itens = run(root)
