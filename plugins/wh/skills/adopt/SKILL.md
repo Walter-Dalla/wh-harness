@@ -52,7 +52,7 @@ Only when the repo has a domain for it (entities, services, screens with busines
 - `WARN codegraph` with the CLI present and the index missing: **do not run** `codegraph init`; indexing is the owner's decision. It enters the report as an open item with the command.
 - **Agents** (`MISSING agents` or `OUTDATED agents`): copy `${CLAUDE_PLUGIN_ROOT}/skills/adopt/templates/agents/Explore.md` and `Plan.md` to `.claude/agents/`, byte for byte (`cp`). A project agent with the same name wins over Claude Code's native `Explore` and `Plan` (seen in 2.1.319), so the main session's exploration and planning subagents follow the repo's rules: CodeGraph, glossary and feature map read from `.claude/profile/`, certainty marks, impact radius. The template has no project fact; the copy reads `_common § Navigation` and `_common § Docs` at run time. The `<!-- wh-template: <name> <n> -->` marker in the body is what the diagnosis compares: it rises only when the template changes. `WARN agents` (the file exists without a marker) is the owner's: do not overwrite; say so in the report. A plugin agent (`plugins/wh/agents/`) gets the `wh:` namespace and does not replace a native one; that is why the copy lives in the project.
 
-**Done when the three files exist, `python3 -m json.tool` accepts both JSON files, `git check-ignore -q retro pending` exits 0, and the diagnosis reports `OK agents` for both templates (or `WARN agents`, the owner's).**
+**Done when the three files exist, `python3 -m json.tool` accepts both JSON files, `git check-ignore -q retro/ && git check-ignore -q pending/` exits 0, and the diagnosis reports `OK agents` for both templates (or `WARN agents`, the owner's).**
 
 ## 6. Validate
 
