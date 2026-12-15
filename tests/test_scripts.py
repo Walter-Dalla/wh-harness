@@ -992,6 +992,35 @@ class ScriptsTest(unittest.TestCase):
         self.assertTrue(lines[-3].startswith('BLOCKED='), out)
         self.assertEqual(lines[-2:], ['LARGE=16', 'INTAKE OK'])  # the taken files only
 
+    def test_impl_env_names_the_changed_paths_and_drops_the_base_pull_request(self):
+        self.bare_remote()
+        for n in range(1, 13):
+            self.write('dirty-%02d.txt' % n)
+        code, out = run(ENV, self.repo, 'demo', '--no-pull', PATH='/usr/bin:/bin')
+        self.assertEqual(code, 1, out)
+        lines = out.splitlines()
+        self.assertEqual(lines[0], 'ENV FAILED: clone has local changes (git status)')
+        self.assertEqual(lines[1:11], ['?? dirty-%02d.txt' % n for n in range(1, 11)])
+        self.assertEqual(lines[11:], ['… 2 more'])
+        self.assertFalse(os.path.exists(os.path.join(self.repo, '.impl')))
+        for n in range(1, 13):
+            os.remove(os.path.join(self.repo, 'dirty-%02d.txt' % n))
+
+        git(self.repo, 'switch', '-q', '-c', 'impl/base')
+        git(self.repo, 'push', '-q', 'origin', 'impl/base')
+        bindir = os.path.join(self.tmp, 'bin')
+        os.makedirs(bindir)
+        fake = os.path.join(bindir, 'gh')
+        with open(fake, 'w', encoding='utf-8') as fh:
+            fh.write('#!/usr/bin/env bash\n'
+                     '[ "$1 $2" = "repo view" ] && exit 0\n'
+                     'if [ "$1 $2" = "pr list" ]; then printf \'7 impl/base\\n9 impl/other\\n\'; exit 0; fi\n'
+                     'exit 1\n')
+        os.chmod(fake, 0o755)
+        code, out = run(ENV, self.repo, 'demo', '--no-pull', '--main', 'impl/base', PATH=bindir + ':/usr/bin:/bin')
+        self.assertEqual(code, 0, out)
+        self.assertEqual([l for l in out.splitlines() if l.startswith('OPEN_PR=')], ['OPEN_PR=9 impl/other'])
+
 
 if __name__ == '__main__':
     unittest.main()
