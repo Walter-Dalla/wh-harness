@@ -961,6 +961,37 @@ class ScriptsTest(unittest.TestCase):
         self.assertEqual(code, 1, out)
         self.assertEqual(out, 'INTAKE FAILED: no open pending file in %s that is not blocked\n' % pend)
 
+    def test_intake_prints_large_above_fifteen_files(self):
+        intake = os.path.join(SCRIPTS, 'intake.sh')
+        for n in range(1, 16):
+            self.write('pending/P-%03d-item.md' % n, '---\nid: P-%03d\nstatus: open\n---\n' % n)
+        code, out = run(intake, self.tmp, self.repo)
+        self.assertEqual(code, 0, out)
+        self.assertNotIn('LARGE=', out)  # 15 files: not large
+
+        self.write('pending/P-016-item.md', '---\nid: P-016\nstatus: open\n---\n')
+        code, out = run(intake, self.tmp, self.repo)
+        self.assertEqual(code, 0, out)
+        lines = out.splitlines()
+        self.assertEqual(lines[-2:], ['LARGE=16', 'INTAKE OK'])
+        self.assertEqual(len([l for l in lines if l.startswith('PENDING=')][0].split()), 16)  # still every file
+
+        code, out = run(intake, self.tmp, self.repo, 'all')  # an "all" word is the no-argument call
+        self.assertIn('LARGE=16\n', out)
+
+        code, out = run(intake, self.tmp, self.repo, *('P-%03d' % n for n in range(1, 17)))
+        self.assertEqual(code, 0, out)
+        self.assertIn('INTAKE=file\n', out)
+        self.assertNotIn('LARGE=', out)  # named by id: no line
+
+        for n in (17, 18):
+            self.write('pending/P-%03d-item.md' % n, '---\nid: P-%03d\nstatus: open\nblocked: the owner\n---\n' % n)
+        code, out = run(intake, self.tmp, self.repo)
+        self.assertEqual(code, 0, out)
+        lines = out.splitlines()
+        self.assertTrue(lines[-3].startswith('BLOCKED='), out)
+        self.assertEqual(lines[-2:], ['LARGE=16', 'INTAKE OK'])  # the taken files only
+
 
 if __name__ == '__main__':
     unittest.main()
