@@ -58,7 +58,7 @@ Only when the repo has a domain for it (entities, services, screens with busines
 
 1. Run `python3 -I "${CLAUDE_PLUGIN_ROOT}/skills/adopt/scripts/check.py" --root .` again: zero `MISSING` and zero `OUTDATED` (apart from the ones the owner decided to leave, said in the report).
 2. Hook: `python3 -I "${CLAUDE_PLUGIN_ROOT}/scripts/prompt_graph.py" --query "<sentence with 2 glossary terms>" --root . --explain`: the right feature appears under "Read". It does not: add the word to the index line or to the `aliases`.
-3. Every path cited in `CLAUDE.md`, in the profiles (`_common § Docs`) and in `context.json` exists: the `links` line of the diagnosis of step 1 is `OK` (a `WARN links` lists each absent path: fix the citation or create the file).
+3. Every path cited in `CLAUDE.md`, in the profiles (`_common § Docs`) and in `context.json` exists: the `links` line of the diagnosis of step 1 is `OK` (a `WARN links` lists each absent path: fix the citation or create the file). A path outside the repository is cited as `../<folder>/`, `~/<path>` or an absolute path: the check skips a word that starts with `.`, `/` or `~`.
 
 **Done when the three pass.**
 
