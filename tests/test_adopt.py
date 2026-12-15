@@ -21,8 +21,10 @@ ENV_IGNORE = '.env\n.env.*\n'  # required by check.py since pending-021-070-28
 
 
 def run(root, *extra, env=None):
+    # git answers from the repository alone: no global ignore of the machine (a test of one passes its own XDG_CONFIG_HOME)
+    alone = {'GIT_CONFIG_GLOBAL': os.devnull, 'GIT_CONFIG_NOSYSTEM': '1', 'XDG_CONFIG_HOME': tempfile.mkdtemp()}
     p = subprocess.run([sys.executable, '-I', SCRIPT, '--root', root, '--plugin-root', PLUGIN, '--json', *extra],
-                       capture_output=True, text=True, env=dict(os.environ, WH_CACHE_DIR=tempfile.mkdtemp(), **(env or {})))
+                       capture_output=True, text=True, env={**os.environ, 'WH_CACHE_DIR': tempfile.mkdtemp(), **alone, **(env or {})})
     return p.returncode, {(it['item'], it['estado']) for it in json.loads(p.stdout)}, json.loads(p.stdout)
 
 
@@ -183,6 +185,43 @@ class ChecarTest(unittest.TestCase):
         self.assertEqual(ignore('/.env\n.env.*\n'), [('OK', '.env'), keys_all])
         self.assertEqual(ignore('.env*\n*.pem\n'), [('OK', '.env'), ('WARN', 'not ignored: *.key, .claude/settings.local.json')])
         self.assertEqual(ignore('.env\n/.env.*\n*.pem\n*.key\n.claude/settings.local.json\n'), [('OK', '.env')])
+
+    def test_gitignore_asks_git_for_nested_covering_and_negated_rules(self):
+        """In a git repository the answer is git's: a nested `.gitignore`, a covering pattern, a `!` pattern."""
+        repo = os.path.join(self.tmp, 'repo')
+        subprocess.run(['git', 'init', '-q', repo], check=True)
+
+        def lines():
+            _, _, itens = run(repo)
+            return sorted((it['estado'], it['detalhe']) for it in itens if it['item'] == '.gitignore')
+        expected = [('OK', '.codegraph/'), ('OK', '.env'), ('OK', '/pending/'), ('OK', '/retro/'), ('WARN', 'not ignored: *.pem, *.key')]
+        root = '.codegraph/\n/retro/\n/pending/\n.env*\n*.pem\n!*.pem\n'
+        self.write(repo, '.gitignore', root)
+        self.write(repo, '.claude/.gitignore', 'settings.local.json\n')
+        self.assertEqual(lines(), expected)
+        os.remove(os.path.join(repo, '.claude', '.gitignore'))
+        self.write(repo, '.gitignore', root + '*.local.json\n')
+        self.assertEqual(lines(), expected)
+
+    def test_gitignore_names_a_rule_from_outside_the_repository(self):
+        """The global ignore and `.git/info/exclude` hold in this clone only: the state stays, the detail names the file."""
+        repo = os.path.join(self.tmp, 'repo')
+        subprocess.run(['git', 'init', '-q', repo], check=True)
+        self.write(repo, '.gitignore', '.codegraph/\n/pending/\n' + ENV_IGNORE)
+        with open(os.path.join(repo, '.git', 'info', 'exclude'), 'a', encoding='utf-8') as fh:
+            fh.write('/retro/\n.impl/\n')
+        xdg = os.path.join(self.tmp, 'xdg')
+        self.write(xdg, 'git/ignore', '.claude/settings.local.json\n')
+        code, _, itens = run(repo, env={'XDG_CONFIG_HOME': xdg})
+        self.assertEqual(code, 1)
+        only = '(outside the repository: holds in this clone only)'
+        self.assertEqual([it['detalhe'] for it in itens if it['item'] == '.gitignore' and it['estado'] == 'MISSING'],
+                         ['/retro/ not in .gitignore (retro folder, local to the clone: /wh:adopt plugin adds it); '
+                          'ignored only by .git/info/exclude ' + only])
+        self.assertEqual(sorted(it['detalhe'] for it in itens if it['item'] == '.gitignore' and it['estado'] == 'WARN'),
+                         ['.claude/settings.local.json ignored only by %s %s' % (os.path.join(xdg, 'git', 'ignore'), only),
+                          'not ignored: *.pem, *.key'])
+        self.assertFalse([it for it in itens if it['item'] == 'exclude'], itens)
 
     def test_secrets_scan_missing_clean_absent_and_never_prints_the_value(self):
         repo = os.path.join(self.tmp, 'repo')

@@ -29,6 +29,12 @@ AGENTS_DIR = os.path.join('.claude', 'agents')
 TEMPLATE_MARK = re.compile(r'<!--\s*wh-template:\s*(\S+)\s+(\d+)\s*-->')
 COMMAND_KEYS = ('build', 'suite', 'typecheck', 'service', 'health')
 COMMAND_LINE = re.compile(r'^(build|suite|typecheck|service|health):[ \t]+(`[^`]+`|—)')
+KEY_FILES = ('*.pem', '*.key', '.claude/settings.local.json')
+# one path per entry the diagnosis requires ignored, asked to git in a single call (a folder carries its slash)
+PROBES = {'.codegraph': '.codegraph/', 'retro': 'retro/', 'pending': 'pending/', '.env': '.env', '.env.*': '.env.wh-probe',
+          '*.pem': 'wh-probe.pem', '*.key': 'wh-probe.key', '.claude/settings.local.json': '.claude/settings.local.json',
+          '.impl': '.impl/'}
+OUTSIDE = 'ignored only by %s (outside the repository: holds in this clone only)'
 EDGE = '\'"()[]{},;:'  # punctuation a command glues to a path
 
 
@@ -197,18 +203,58 @@ class Check:
         else:
             self.add('MISSING', 'settings.json', 'missing: ' + ', '.join(n for n, ok in (('extraKnownMarketplaces.' + MARKETPLACE, ok_mkt), ('enabledPlugins.' + PLUGIN_ID, ok_plg)) if not ok))
 
+    def ignore_git(self):
+        """What git says of each probe: {key: (state, source)}, state `repo` (a rule of a `.gitignore` of the repository),
+        `outside` (the global ignore, `.git/info/exclude`: it holds in this clone only) or `no`. None when git cannot answer."""
+        keys = list(PROBES)
+        try:
+            # --no-index: an ignored path that is still tracked answers as ignored
+            proc = subprocess.run(['git', '-C', self.root, 'check-ignore', '--no-index', '-v', '-n', '-z', '--stdin'],
+                                  input=''.join(PROBES[k] + '\0' for k in keys), capture_output=True, text=True)
+        except (OSError, ValueError):
+            return None
+        fields = proc.stdout.split('\0')
+        if proc.returncode not in (0, 1) or len(fields) < 4 * len(keys):
+            return None
+        table = {}
+        for n, key in enumerate(keys):
+            source, _, pattern = fields[4 * n:4 * n + 3]
+            if not source or pattern.startswith('!'):
+                table[key] = ('no', '')
+            elif not os.path.isabs(source) and os.path.basename(source) == '.gitignore':
+                table[key] = ('repo', source)
+            else:
+                table[key] = ('outside', source)
+        return table
+
+    def ignore_text(self):
+        """The same table from the text of the root `.gitignore` (no git repository, or git absent)."""
+        lines = {l.strip() for l in (read(self.p('.gitignore')) or '').splitlines()}
+        ignored = {l.strip('/') for l in lines}
+        rooted = {l[1:] if l.startswith('/') else l for l in lines}  # a leading `/` allowed
+        exclude = {l.strip() for l in (read(self.p('.git', 'info', 'exclude')) or '').splitlines()}
+        has = {'.codegraph': bool(lines & {'.codegraph/', '.codegraph'}), 'retro': 'retro' in ignored, 'pending': 'pending' in ignored,
+               '.env': bool(rooted & {'.env', '.env*'}), '.env.*': bool(rooted & {'.env.*', '.env*'}),
+               '.impl': '.impl/' in exclude or '.impl/' in lines}
+        has.update((k, k in rooted) for k in KEY_FILES)
+        return {k: ('repo' if has[k] else 'no', '') for k in PROBES}
+
     def gitignore(self):
-        text = read(self.p('.gitignore')) or ''
-        lines = {l.strip() for l in text.splitlines()}
-        has_cg = os.path.isdir(self.p('.codegraph'))
-        if '.codegraph/' in lines or '.codegraph' in lines:
+        table = self.ignore_git() or self.ignore_text()
+
+        def outside(*keys):
+            sources = sorted({table[k][1] for k in keys if table[k][0] == 'outside'})
+            return '; ' + OUTSIDE % ', '.join(sources) if sources else ''
+
+        if table['.codegraph'][0] == 'repo':
             self.add('OK', '.gitignore', '.codegraph/')
         else:
-            self.add('MISSING' if has_cg else 'WARN', '.gitignore', '.codegraph/ not in .gitignore')
-        ignored = {l.strip('/') for l in lines}
+            self.add('MISSING' if os.path.isdir(self.p('.codegraph')) else 'WARN', '.gitignore',
+                     '.codegraph/ not in .gitignore' + outside('.codegraph'))
         for what, rel in (('retro', 'retro'), ('pending', 'pending')):
-            if rel not in ignored:
-                self.add('MISSING', '.gitignore', '/%s/ not in .gitignore (%s folder, local to the clone: /wh:adopt plugin adds it)' % (rel, what))
+            if table[rel][0] != 'repo':
+                self.add('MISSING', '.gitignore', '/%s/ not in .gitignore (%s folder, local to the clone: /wh:adopt plugin adds it)%s' % (
+                    rel, what, outside(rel)))
                 continue
             try:
                 tracked = subprocess.run(['git', '-C', self.root, 'ls-files', '--', rel], capture_output=True, text=True).stdout.strip()
@@ -218,16 +264,17 @@ class Check:
                 self.add('MISSING', '.gitignore', '%s/ is ignored but still has tracked files: git rm -r --cached %s' % (rel, rel))
             else:
                 self.add('OK', '.gitignore', '/%s/' % rel)
-        rooted = {l[1:] if l.startswith('/') else l for l in lines}  # a leading `/` allowed
-        if rooted & {'.env', '.env*'} and rooted & {'.env.*', '.env*'}:
+        if table['.env'][0] == table['.env.*'][0] == 'repo':
             self.add('OK', '.gitignore', '.env')
         else:
-            self.add('MISSING', '.gitignore', '.env not in .gitignore (development secrets: add .env and .env.*, keep .env.example tracked)')
-        keys = [k for k in ('*.pem', '*.key', '.claude/settings.local.json') if k not in rooted]
+            self.add('MISSING', '.gitignore', '.env not in .gitignore (development secrets: add .env and .env.*, keep .env.example tracked)'
+                     + outside('.env', '.env.*'))
+        keys = [k for k in KEY_FILES if table[k][0] == 'no']
         if keys:
             self.add('WARN', '.gitignore', 'not ignored: ' + ', '.join(keys))
-        exclude = read(self.p('.git', 'info', 'exclude')) or ''
-        if '.impl/' not in {l.strip() for l in exclude.splitlines()} and '.impl/' not in lines:
+        for source in sorted({table[k][1] for k in KEY_FILES if table[k][0] == 'outside'}):
+            self.add('WARN', '.gitignore', '%s %s' % (', '.join(k for k in KEY_FILES if table[k] == ('outside', source)), OUTSIDE % source))
+        if table['.impl'][0] == 'no':
             self.add('WARN', 'exclude', '.impl/ not excluded yet (/wh:implementation does it once per clone)')
 
     def guardrail(self):
