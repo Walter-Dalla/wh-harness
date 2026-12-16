@@ -32,7 +32,7 @@ The docs of profile § Context (layer rules, feature map, status): the criteria 
 ## 1. Preparation
 
 1. Feature map (index + files in scope) and status doc: build the **checklist** (profile § Checklist says how to read the screenshots and what is not a bug): per feature, expected behaviors with concrete numbers (timings, limits, prices, capacities), how to verify **on screen** and **in the backend**, status, and what requires level, currency or a long wait.
-2. Client debug args (profile § Environment: where the canonical list is; they vary per branch).
+2. The client's test or debug options (profile § Environment: the file that lists them; they vary per branch).
 3. Harness setup (profile § Harness). Note the configuration values it prints: they change flows.
 4. QA service (profile § Harness), on the `_common § Ports` port; confirm with a real call.
 5. Smoke: the smoke scenario of profile § Harness. Open the screenshot and describe it. A script error here is already a bug.
@@ -52,7 +52,7 @@ The docs of profile § Context (layer rules, feature map, status): the criteria 
 
 ## 3. Web client with no harness in the repo
 
-Profile § Harness `—` and the client is a web page: drive it with the plugin's driver instead of writing one for the round (four runs of 2026-11 each wrote their own and lost it with the task folder):
+Profile § Harness `—` and the client is a web page: drive it with the plugin's driver instead of writing one for the round:
 
 `node ${CLAUDE_PLUGIN_ROOT}/skills/qa-visual/scripts/cdp.mjs <steps.json> [--size <W>x<H>] [--scheme light|dark] [--console fail|show|ignore]`
 
@@ -68,16 +68,16 @@ Profile § Harness `—` and the client is a web page: drive it with the plugin'
 - Every bug has a screenshot and/or a log excerpt. No evidence, no entry.
 - Bug, not implemented and intentional are different things. Not testable = "Blocked" with a reason; nothing skipped silently.
 - One bug per cause: symptoms of the same root grouped.
-- Writes only in `<root>/qa/` and the folders profile § Output lists (plus the local user state, which the teardown restores). Code, project, catalogs and snapshots stay as they are. **No commit.**
+- Writes only in `<root>/qa/` and the folders profile § Output lists (plus the local user state, which the teardown restores). Code, project, data files and snapshots stay as they are. **No commit.**
 - `_common § Limits`: production and real MCPs never. A process the skill did not start stays alive.
 - At the end, **always** the teardown of profile § Harness (even with the round broken midway), and `git status` with only what was there before.
 
 ## 5. Report (`qa/QA_REPORT.md`)
 
-1. **Environment**: commit/branch, client/engine version, port, resolutions, languages, date, relevant configuration.
+1. **Environment**: commit/branch, client version, port, resolutions, languages, date, relevant configuration.
 2. **Summary**: feature × status (OK / With bugs / Partial / Blocked / Not implemented) × bugs per severity, plus what was verified and worked (with the measured numbers).
-3. **Bugs** (BUG-001…), by severity: feature, category (Asset / Map / UI / UX / Systemic), severity (Critical: freezes or prevents use; High: feature does not work; Medium: works with a defect; Low: cosmetic), resolution and language, steps (exact command, id, fixture), expected (citing the doc or the rule) vs. observed, reproduction N/M, evidence (screenshot and/or short log excerpt), probable cause marked as a hypothesis.
-4. **Missing assets** (known placeholders apart).
+3. **Bugs** (BUG-001…), by severity: feature, category (Resource / Layout / UI / UX / Systemic), severity (Critical: freezes or prevents use; High: feature does not work; Medium: works with a defect; Low: cosmetic), resolution and language, steps (exact command, id, fixture), expected (citing the doc or the rule) vs. observed, reproduction N/M, evidence (screenshot and/or short log excerpt), probable cause marked as a hypothesis.
+4. **Missing resources** (known placeholders apart).
 5. **Not tested / partial** and why.
 6. **Top 5 fixes**, in order, with the reason.
 7. **Retest**: the command for each bug and where the scenarios are.

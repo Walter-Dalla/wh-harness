@@ -11,12 +11,14 @@
 # checkout stays on <main> and its profile goes stale as soon as a lane updates it.
 # Run at the repository root (any branch). Without --qa: the lane prompt (needs .impl/<slug>/<lane>.md and the
 # branch impl/<slug>; the port is the word after `port ` on the lane file's first line, else —). `Known red:` is
-# .impl/<slug>/known-red.md when the orchestrator wrote one (not empty): reds already at the base; else —.
+# .impl/<slug>/known-red.md when the orchestrator wrote one (not empty): reds already at the base; else —. Both QA
+# prompts end with the same `Known red:` line.
 # --qa with a lane: fetches <remote>, writes `git diff <merge-base>...<remote>/impl/<slug>-<lane>` to
 # .impl/<slug>/qa/<lane>.diff and prints the code QA prompt. --qa code: the same over <remote>/impl/<slug> against
 # <main> (no lane file). --qa final: fetches and prints the final QA prompt (no diff). --retro no (QA prompts): the
 # `Retro:` field is `—` and the QA writes no retro (small task). --retest (QA prompts): `Output:` and `Retro:` are
-# qa/<lane>-retest.md and retros/qa-<lane>-retest.md, never the first run's files.
+# qa/<lane>-retest.md and retros/qa-<lane>-retest.md, never an earlier run's files: when qa/<lane>-retest.md
+# exists, the suffix is -retest-2, then -retest-3…, the first whose qa/<lane>-retest-<n>.md does not exist.
 # Exit 1 with `LANE_PROMPT FAILED: <reason>`: bad call, not the root, lane file missing, ref missing.
 set -u
 
@@ -71,6 +73,7 @@ profile="Profile: $profroot/.claude/profile/implementation.md and _common.md."
 lanefile=$impl/$lane.md
 
 rev() { got=$(git rev-parse --verify -q "$1^{commit}") || fail "ref $1 missing"; }
+known=—; [ -s "$impl/known-red.md" ] && known=$impl/known-red.md
 
 if [ "$qa" = 0 ]; then
   [ -f "$lanefile" ] || fail "lane file $lanefile missing"
@@ -84,14 +87,19 @@ if [ "$qa" = 0 ]; then
   echo "Commands: profile § Worktree commands before the 1st command; git = $gitbin -C <worktree> …, one command per call."
   echo "Port: $port. Board: $impl/BOARD.md."
   echo "Retro: $impl/retros/$lane.md. Checkpoint: $impl/progress/$lane.md."
-  known=—; [ -s "$impl/known-red.md" ] && known=$impl/known-red.md
   echo "Known red: $known."
   echo "Continuation: $continuation."
   exit 0
 fi
 
 case $lane in code|final) ;; *) [ -f "$lanefile" ] || fail "lane file $lanefile missing" ;; esac
-run=; [ "$retest" = no ] || run=-retest  # a retest never writes over the first run's output and retro
+# A retest never writes over an earlier run's output and retro: -retest, then -retest-2, -retest-3…, the first
+# whose qa/<lane>-retest*.md does not exist yet (the retro's existence is not looked at).
+run=
+if [ "$retest" != no ]; then
+  run=-retest; n=1
+  while [ -e "$impl/qa/$lane$run.md" ]; do n=$((n + 1)); run=-retest-$n; done
+fi
 git fetch -q "$remote" >/dev/null 2>&1 || fail "git fetch $remote failed"
 
 if [ "$lane" = final ]; then
@@ -105,6 +113,7 @@ if [ "$lane" = final ]; then
   echo "Retest: $retest."
   echo "Verify: $verify."
   echo "Gates: $gates."
+  echo "Known red: $known."
   exit 0
 fi
 
@@ -128,3 +137,4 @@ retrofile=$impl/retros/qa-$lane$run.md; [ "$retro" = yes ] || retrofile=—
 echo "Output: $impl/qa/$lane$run.md. Retro: $retrofile."
 echo "Commands: git = $gitbin -C $root …, one command per call."
 echo "Retest: $retest."
+echo "Known red: $known."

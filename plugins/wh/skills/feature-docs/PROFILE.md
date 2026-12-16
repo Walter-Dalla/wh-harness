@@ -18,7 +18,7 @@ The skeleton of the feature file, whole, with the sections and their order (e.g.
 Cross-cutting docs the map points at instead of copying (`conventions.md`, `<client>/CLAUDE.md`), status/roadmap doc, changelog.
 
 ## Layers
-How to gather facts in each layer: backend (`codegraph explore` or grep), client (script index before grep), shared contract, catalogs/data. Names to cite per layer (class/service; `class_name`/component), without path or line.
+How to gather facts in each layer: backend (`codegraph explore` or grep), client (its index, if any, before grep), shared contract, data files. Names to cite per layer (class or service; component), without path or line.
 
 ## Index
 The parts of the index and when each one changes: table (file, feature + ids, keywords), "who calls whom", loop diagram, currencies/resources table.

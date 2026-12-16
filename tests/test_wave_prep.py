@@ -107,12 +107,12 @@ class WavePrepTest(unittest.TestCase):
         self.commit_in_intwt('union/c.txt')
         code, out = self.prep()
         self.assertEqual(code, 0, out)
-        self.commit_in_intwt('src/a.cs')
+        self.commit_in_intwt('src/a.txt')
         code, out = self.prep()
         self.assertEqual(code, 3, out)
         self.assertEqual(out.splitlines()[-1],
                          'WAVE ENRICHER: 0 green item(s), 0 CONTRACT line(s), 1 owned file(s) moved')
-        self.assertIn('## Moved files inside a pending lane\nf1 · OWN: src/a.cs\n', self.read_wave())
+        self.assertIn('## Moved files inside a pending lane\nf1 · OWN: src/a.txt\n', self.read_wave())
 
     def test_broken_acceptance_run_fails_instead_of_clean(self):
         self.write('.impl/demo/f1.md', '# f1 · demo · wave W2 · port —\nOwns: `src/*`.\nNo item heading.\n')

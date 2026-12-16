@@ -13,9 +13,10 @@ Reads the event (`tool_name`, `tool_input`, `cwd`) from stdin. A deny is one JSO
   reserved words `if`, `then`, `elif`, `else`, `do`, `while`, `until`, `!` and `{`, and `function` with its name; a
   `cd` earlier in the text is not followed (the repository stays the cwd); `bash -c`, `sh -c` and `eval` are read
   again on their inner text (the `bash` options that take an argument, `--rcfile`, `--init-file`, `-o`, `-O`, are
-  stepped over before `-c`), as are the command substitutions the shell would run (backquotes and `$( … )`, unquoted
-  or double-quoted, and the process substitutions `<( … )` and `>( … )`; never inside single quotes, a comment or a
-  heredoc with a quoted delimiter; a `)` inside quotes or a heredoc body does not close one), at most 3 levels deep.
+  stepped over before `-c`), as are the command substitutions the shell would run (backquotes, `$( … )` and
+  `$(( … ))`, unquoted or double-quoted, and the process substitutions `<( … )` and `>( … )`; never inside single
+  quotes, a comment or a heredoc with a quoted delimiter; a `)` inside quotes, a parameter expansion `${ … }`, a
+  heredoc body, a comment or a `case` pattern does not close one), at most 3 levels deep.
   A text the parser cannot read (an empty word list for a non-empty text, or the depth limit) that holds `git` and
   later `commit` or `push` as whole words is scanned anyway in the event's `cwd` (a push: `HEAD --not --remotes`,
   every remote). `--no-verify` and its abbreviations from `--no-v` on (and `-n` on `commit`, also inside a cluster
@@ -290,14 +291,63 @@ def _heredoc_end(text, m):
     return n
 
 
+WORD_EDGE = ' \t\n;&|()'  # what may stand before an unquoted word that starts a comment, a `case` or an `esac`
+
+
+def _word(text, j, word):
+    """`word` stands alone at `text[j]`: a word edge (or the text's start) before it and one (or the end) after it."""
+    end = j + len(word)
+    return (text.startswith(word, j) and (j == 0 or text[j - 1] in WORD_EDGE)
+            and (end == len(text) or text[end] in WORD_EDGE))
+
+
+def _brace_end(text, j):
+    """The index after the `}` that closes the parameter expansion `${` at `text[j]`, or `len(text)`. A nested `${ … }`,
+    a `$( … )`, a quoted string and a backslash-escaped character inside it are stepped over whole, so their `}`
+    closes nothing."""
+    n, k = len(text), j + 2
+    while k < n:
+        c = text[k]
+        if c == '\\':
+            k += 2
+        elif c == "'":
+            end = text.find("'", k + 1)
+            k = n if end < 0 else end + 1
+        elif c == '"':
+            k += 1
+            while k < n and text[k] != '"':
+                if text[k] == '\\':
+                    k += 2
+                elif text.startswith('$(', k):
+                    k = _dollar_paren(text, k)[0]
+                elif text.startswith('${', k):
+                    k = _brace_end(text, k)
+                else:
+                    k += 1
+            k += 1
+        elif text.startswith('$(', k):
+            k = _dollar_paren(text, k)[0]
+        elif text.startswith('${', k):
+            k = _brace_end(text, k)
+        elif c == '}':
+            return k + 1
+        else:
+            k += 1
+    return n
+
+
 def _closing(text, j, arithmetic=False):
     """(index after the `)` that closes a substitution whose body starts at `j`, True), or (len(text), False).
-    Parentheses inside quotes or inside a heredoc body do not count. Inside an arithmetic, from a `((` (with or without
-    `$`) up to its matching `))`, or from a `$[` up to its matching `]`, a `<<` is a shift, not a heredoc;
-    `arithmetic`: the body is one (`$(( … ))`). A here-string `<<<` is one token."""
+    Parentheses inside quotes, inside a parameter expansion `${ … }` or inside a heredoc body do not count. Inside an
+    arithmetic, from a `((` (with or without `$`) up to its matching `))`, or from a `$[` up to its matching `]`, a
+    `<<` is a shift, not a heredoc; `arithmetic`: the body is one (`$(( … ))`). A here-string `<<<` is one token.
+    Outside quotes and outside an arithmetic, a `#` that starts a word skips to the end of its line (a comment), and
+    between an unquoted word `case` and its `esac` a `)` at the parenthesis level of that `case` ends a pattern, not
+    the substitution (a stack, for nested `case` statements)."""
     n, level, double = len(text), 1, False
     arith = 0 if arithmetic else None  # the level at which the open arithmetic ends
     square = 0  # depth of brackets inside an open `$[ … ]`
+    cases = []  # the parenthesis level of each open `case`, innermost last
     while j < n:
         c = text[j]
         if c == '\\':
@@ -305,8 +355,12 @@ def _closing(text, j, arithmetic=False):
         elif c == '"':
             double = not double
             j += 1
+        elif text.startswith('$(', j):
+            j = _dollar_paren(text, j)[0]  # a nested substitution, quoted or not, as one unit
+        elif text.startswith('${', j):
+            j = _brace_end(text, j)  # a parameter expansion, quoted or not, as one unit: its `)` closes nothing
         elif double:
-            j = _closing(text, j + 2, text.startswith('$((', j))[0] if text.startswith('$(', j) else j + 1
+            j += 1
         elif c == "'":
             end = text.find("'", j + 1)
             j = n if end < 0 else end + 1
@@ -315,6 +369,17 @@ def _closing(text, j, arithmetic=False):
         elif arith is None and not square and text.startswith('<<', j):
             m = HEREDOC.match(text, j)
             j = _heredoc_end(text, m) if m else j + 2
+        elif arith is None and not square and c == '#' and (j == 0 or text[j - 1] in WORD_EDGE):
+            end = text.find('\n', j)
+            j = n if end < 0 else end
+        elif arith is None and not square and _word(text, j, 'case'):
+            cases.append(level)
+            j += len('case')
+        elif cases and cases[-1] == level and arith is None and not square and _word(text, j, 'esac'):
+            cases.pop()
+            j += len('esac')
+        elif cases and cases[-1] == level and arith is None and not square and c == ')':
+            j += 1  # the end of a pattern
         else:
             if arith is None and text.startswith('((', j):
                 arith = level
@@ -331,11 +396,23 @@ def _closing(text, j, arithmetic=False):
     return n, False
 
 
+def _dollar_paren(text, i):
+    """(index after the `)` that closes the `$(` or `$((` at `text[i]`, True), or (len(text), False). A `$((` is an
+    arithmetic when the `(` after `$(` closes right before the final `)` (`$((1 << 2))`, `$(( (1 + 2) * 3 ))`): read
+    as one, a `<<` there is a shift. Otherwise bash runs it as a command substitution whose body starts with a
+    subshell (`$((cd /tmp) ; …)`): read as commands, so the comment and `case` rules of `_closing` hold in it."""
+    if text.startswith('$((', i):
+        end, closed = _closing(text, i + 3, True)
+        if closed and text.startswith(')', end):
+            return end + 1, True
+    return _closing(text, i + 2)
+
+
 def _substitutions(text):
-    """The command substitutions the shell would run in `text`: the text between backquotes and inside `$( … )`,
-    unquoted or inside double quotes, and inside an unquoted `<( … )` or `>( … )`. Single quotes, a comment and the
-    body of a heredoc with a quoted delimiter are literal text: never read again (a commit message may quote a git
-    command)."""
+    """The command substitutions the shell would run in `text`: the text between backquotes and inside `$( … )` or
+    `$(( … ))`, unquoted or inside double quotes, and inside an unquoted `<( … )` or `>( … )`. Single quotes, a
+    comment and the body of a heredoc with a quoted delimiter are literal text: never read again (a commit message
+    may quote a git command)."""
     out, i, n, double = [], 0, len(text), False
     while i < n:
         c = text[i]
@@ -351,9 +428,10 @@ def _substitutions(text):
             end = text.find('`', i + 1)
             out.append(text[i + 1:] if end < 0 else text[i + 1:end])
             i = n if end < 0 else end + 1
-        elif (text.startswith('$(', i) and not text.startswith('$((', i)) or (
-                not double and c in '<>' and text.startswith('(', i + 1)):  # `<( … )`, `>( … )`
-            j, closed = _closing(text, i + 2)
+        elif text.startswith('$(', i) or (not double and c in '<>' and text.startswith('(', i + 1)):
+            # `$( … )`, `$(( … ))` (bash runs it as a command substitution when it is no arithmetic: the body is read
+            # again either way, an arithmetic holds no call), `<( … )`, `>( … )`
+            j, closed = _dollar_paren(text, i) if c == '$' else _closing(text, i + 2)
             out.append(text[i + 2:j - 1 if closed else j])
             i = j
         elif not double and c == '#' and (i == 0 or text[i - 1] in ' \t\n;&|()'):

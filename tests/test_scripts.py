@@ -27,7 +27,7 @@ Context: x.
 Owns: `src/*` (symbols apart). May touch the minimum of: `other/*`. Union: `union/*`.
 Pair: —.
 ## demo-1 · item · internal
-Item text that cites `lixo.cs` and May touch `qualquer/coisa` without counting.
+Item text that cites `junk.txt` and May touch `any/thing` without counting.
 """
 
 
@@ -71,36 +71,45 @@ class ScriptsTest(unittest.TestCase):
     # ---- scope.sh
 
     def test_scope_separates_owned_touchable_union_and_outside(self):
-        for f in ('src/a.cs', 'other/b.cs', 'union/c.txt', 'lixo.cs'):
+        for f in ('src/a.txt', 'other/b.txt', 'union/c.txt', 'junk.txt'):
             self.write(f)
         self.commit_all()
         code, out = run(SCOPE, self.repo, self.lane(), self.base)
         self.assertEqual(code, 1)
-        self.assertIn('OUTSIDE: lixo.cs', out)
-        self.assertIn('WARNING expected: other/b.cs', out)
-        self.assertNotIn('OUTSIDE: other/b.cs', out)
+        self.assertIn('OUTSIDE: junk.txt', out)
+        self.assertIn('WARNING expected: other/b.txt', out)
+        self.assertNotIn('OUTSIDE: other/b.txt', out)
         self.assertNotIn('union/c.txt', out)
-        self.assertNotIn('src/a.cs', out)
+        self.assertNotIn('src/a.txt', out)
 
     def test_scope_classify_prints_one_label_per_file(self):
-        for f in ('src/a.cs', 'other/b.cs', 'union/c.txt', 'lixo.cs'):
+        for f in ('src/a.txt', 'other/b.txt', 'union/c.txt', 'junk.txt'):
             self.write(f)
         self.commit_all()
         code, out = run(SCOPE, self.repo, '--classify', self.lane(), self.base)
         self.assertEqual(code, 0, out)
         self.assertEqual(sorted(out.splitlines()),
-                         ['MAY: other/b.cs', 'OUTSIDE: lixo.cs', 'OWN: src/a.cs', 'UNION: union/c.txt'])
+                         ['MAY: other/b.txt', 'OUTSIDE: junk.txt', 'OWN: src/a.txt', 'UNION: union/c.txt'])
         code, out = run(SCOPE, self.repo, '--classify', self.lane('# f\nOwns: nothing in backticks\n'), self.base)
         self.assertEqual(code, 2)
         self.assertIn('SCOPE FAILED', out)
 
     def test_scope_ok_when_everything_is_owned(self):
-        self.write('src/a.cs')
-        self.write('src/deep/b.cs')
+        self.write('src/a.txt')
+        self.write('src/deep/b.txt')
         self.commit_all()
         code, out = run(SCOPE, self.repo, self.lane(), self.base)
         self.assertEqual(code, 0, out)
         self.assertIn('SCOPE OK: 2 files', out)
+
+    def test_scope_gives_no_owner_to_a_suffixed_sibling(self):
+        self.write('src/a.txt')
+        self.write('src/a.txt.uid')
+        self.commit_all()
+        code, out = run(SCOPE, self.repo, self.lane('# f\nOwns: `src/*.txt`\n'), self.base)
+        self.assertEqual(code, 1, out)
+        self.assertIn('OUTSIDE: src/a.txt.uid', out.splitlines())
+        self.assertNotIn('OUTSIDE: src/a.txt', out.splitlines())
 
     def test_scope_fails_without_owned_paths(self):
         code, out = run(SCOPE, self.repo, self.lane('# f\nOwns: nothing in backticks\n'), self.base)
@@ -209,13 +218,13 @@ class ScriptsTest(unittest.TestCase):
     # ---- merge_lane.sh
 
     def remote_with_lane(self):
-        """Bare remote with main and impl/demo-f1 (one commit on src/a.cs); the repo on impl/demo at the base."""
+        """Bare remote with main and impl/demo-f1 (one commit on src/a.txt); the repo on impl/demo at the base."""
         remote = os.path.join(self.tmp, 'remote.git')
         git(self.tmp, 'init', '-q', '--bare', '-b', 'main', remote)
         git(self.repo, 'remote', 'add', 'origin', remote)
         git(self.repo, 'push', '-q', 'origin', 'main')
         git(self.repo, 'switch', '-q', '-c', 'impl/demo-f1')
-        self.write('src/a.cs', 'lane\n')
+        self.write('src/a.txt', 'lane\n')
         self.commit_all('demo-1: a')
         git(self.repo, 'push', '-q', '-u', 'origin', 'impl/demo-f1')
         git(self.repo, 'switch', '-q', '-c', 'impl/demo', self.base)
@@ -234,7 +243,7 @@ class ScriptsTest(unittest.TestCase):
         self.assertIn('MERGED: f1 -> ', out)
         self.assertNotIn('MAIN MOVED', out)
         self.assertEqual(git(self.repo, 'log', '-1', '--format=%s'), 'impl: f1')
-        self.assertTrue(os.path.exists(os.path.join(self.repo, 'src', 'a.cs')))
+        self.assertTrue(os.path.exists(os.path.join(self.repo, 'src', 'a.txt')))
 
     def test_merge_lane_refuses_missing_lane_branch_and_dirty_worktree(self):
         self.remote_with_lane()
@@ -264,11 +273,11 @@ class ScriptsTest(unittest.TestCase):
 
     def test_merge_lane_conflict_exits_3_and_leaves_the_merge_in_progress(self):
         self.remote_with_lane()
-        self.write('src/a.cs', 'integration\n')
+        self.write('src/a.txt', 'integration\n')
         self.commit_all('other lane')
         code, out = run(MERGE, self.tmp, self.repo, 'demo', 'f1', 'origin')
         self.assertEqual(code, 3, out)
-        self.assertIn('MERGE CONFLICT: src/a.cs', out)
+        self.assertIn('MERGE CONFLICT: src/a.txt', out)
         self.assertTrue(os.path.exists(os.path.join(self.repo, '.git', 'MERGE_HEAD')))
 
     # ---- impl_env.sh
@@ -434,13 +443,13 @@ class ScriptsTest(unittest.TestCase):
         return p.returncode, p.stdout
 
     def test_acceptance_runs_lane_items_and_logs(self):
-        lane = self.lane('# f1 · demo\nOwns: `src/*`.\n## demo-1 · a · internal\nText. Acceptance: `test -f src/a.cs`.\n'
+        lane = self.lane('# f1 · demo\nOwns: `src/*`.\n## demo-1 · a · internal\nText. Acceptance: `test -f src/a.txt`.\n'
                          '## demo-2 · b · internal\nNo command here.\n## demo-3 · c · contract\nAcceptance: `false`.\n')
-        self.write('src/a.cs')
+        self.write('src/a.txt')
         logs = os.path.join(self.tmp, 'acceptance')
         code, out = self.accept(lane, self.repo, '--log', logs, '--lane', 'f1')
         self.assertEqual(code, 0, out)
-        self.assertIn('demo-1 · exit 0 · test -f src/a.cs', out)
+        self.assertIn('demo-1 · exit 0 · test -f src/a.txt', out)
         self.assertIn('demo-2 · no Acceptance command', out)
         self.assertIn('demo-3 · exit 1 · false', out)
         self.assertIn('ACCEPTANCE: 1 green, 1 red, 1 without command', out)
@@ -453,7 +462,7 @@ class ScriptsTest(unittest.TestCase):
 
     def test_acceptance_reads_plan_table_rows(self):
         plan = self.lane('# t\n| Id | Item | Files (symbol) | Type | Acceptance (command) |\n|---|---|---|---|---|\n'
-                         '| demo-1 | a | `src/a.cs` (`A`) | internal | `true` |\n| demo-2 | b | `src/b.cs` | contract | `exit 3` |\n')
+                         '| demo-1 | a | `src/a.txt` (`A`) | internal | `true` |\n| demo-2 | b | `src/b.txt` | contract | `exit 3` |\n')
         code, out = self.accept(plan, self.repo)
         self.assertEqual(code, 0, out)
         self.assertIn('demo-1 · exit 0 · true', out)
@@ -576,13 +585,13 @@ class ScriptsTest(unittest.TestCase):
         self.assertIn('OUTSIDE: fora.txt', out)
 
     def test_scope_without_union_or_touchable_lines(self):
-        self.write('src/a.cs')
+        self.write('src/a.txt')
         self.write('union/c.txt')
         self.commit_all()
         code, out = run(SCOPE, self.repo, self.lane('# f\nOwns: `src/*`.\n## i\n'), self.base)
         self.assertEqual(code, 1)
         self.assertIn('OUTSIDE: union/c.txt', out)
-        self.assertNotIn('src/a.cs', out)
+        self.assertNotIn('src/a.txt', out)
 
     # ---- intake.sh
 
@@ -864,13 +873,13 @@ class ScriptsTest(unittest.TestCase):
                          'May touch the minimum of: `other/*`.\n'
                          'Pair: the May touch of `pair/b.md`.\n'
                          '## demo-1 · item · internal\n')
-        for f in ('src/a.cs', 'rules/a.md', 'other/b.cs', 'pair/b.md'):
+        for f in ('src/a.txt', 'rules/a.md', 'other/b.txt', 'pair/b.md'):
             self.write(f)
         self.commit_all()
         code, out = run(SCOPE, self.repo, '--classify', lane, self.base)
         self.assertEqual(code, 0, out)
         self.assertEqual(sorted(out.splitlines()),
-                         ['MAY: other/b.cs', 'OUTSIDE: pair/b.md', 'OUTSIDE: rules/a.md', 'OWN: src/a.cs'])
+                         ['MAY: other/b.txt', 'OUTSIDE: pair/b.md', 'OUTSIDE: rules/a.md', 'OWN: src/a.txt'])
 
     def test_scope_names_an_outside_path_cited_below_the_header(self):
         lane = self.lane('# f · demo · wave W1\n'
@@ -880,7 +889,7 @@ class ScriptsTest(unittest.TestCase):
                          'Also edit `docs/guide.md`.\n'
                          '## Orchestrator note\n'
                          'And `notes/`.\n')
-        for f in ('src/a.cs', 'docs/guide.md', 'notes/n.md', 'rules/a.md', 'stray.txt'):
+        for f in ('src/a.txt', 'docs/guide.md', 'notes/n.md', 'rules/a.md', 'stray.txt'):
             self.write(f)
         self.commit_all()
         code, out = run(SCOPE, self.repo, lane, self.base)
@@ -960,6 +969,145 @@ class ScriptsTest(unittest.TestCase):
         code, out = run(intake, self.tmp, self.repo)
         self.assertEqual(code, 1, out)
         self.assertEqual(out, 'INTAKE FAILED: no open pending file in %s that is not blocked\n' % pend)
+
+    def test_intake_prints_large_above_fifteen_files(self):
+        intake = os.path.join(SCRIPTS, 'intake.sh')
+        for n in range(1, 16):
+            self.write('pending/P-%03d-item.md' % n, '---\nid: P-%03d\nstatus: open\n---\n' % n)
+        code, out = run(intake, self.tmp, self.repo)
+        self.assertEqual(code, 0, out)
+        self.assertNotIn('LARGE=', out)  # 15 files: not large
+
+        self.write('pending/P-016-item.md', '---\nid: P-016\nstatus: open\n---\n')
+        code, out = run(intake, self.tmp, self.repo)
+        self.assertEqual(code, 0, out)
+        lines = out.splitlines()
+        self.assertEqual(lines[-2:], ['LARGE=16', 'INTAKE OK'])
+        self.assertEqual(len([l for l in lines if l.startswith('PENDING=')][0].split()), 16)  # still every file
+
+        code, out = run(intake, self.tmp, self.repo, 'all')  # an "all" word is the no-argument call
+        self.assertIn('LARGE=16\n', out)
+
+        code, out = run(intake, self.tmp, self.repo, *('P-%03d' % n for n in range(1, 17)))
+        self.assertEqual(code, 0, out)
+        self.assertIn('INTAKE=file\n', out)
+        self.assertNotIn('LARGE=', out)  # named by id: no line
+
+        for n in (17, 18):
+            self.write('pending/P-%03d-item.md' % n, '---\nid: P-%03d\nstatus: open\nblocked: the owner\n---\n' % n)
+        code, out = run(intake, self.tmp, self.repo)
+        self.assertEqual(code, 0, out)
+        lines = out.splitlines()
+        self.assertTrue(lines[-3].startswith('BLOCKED='), out)
+        self.assertEqual(lines[-2:], ['LARGE=16', 'INTAKE OK'])  # the taken files only
+
+    def test_impl_env_names_the_changed_paths_and_drops_the_base_pull_request(self):
+        self.bare_remote()
+        for n in range(1, 13):
+            self.write('dirty-%02d.txt' % n)
+        code, out = run(ENV, self.repo, 'demo', '--no-pull', PATH='/usr/bin:/bin')
+        self.assertEqual(code, 1, out)
+        lines = out.splitlines()
+        self.assertEqual(lines[0], 'ENV FAILED: clone has local changes (git status)')
+        self.assertEqual(lines[1:11], ['?? dirty-%02d.txt' % n for n in range(1, 11)])
+        self.assertEqual(lines[11:], ['… 2 more'])
+        self.assertFalse(os.path.exists(os.path.join(self.repo, '.impl')))
+        for n in range(1, 13):
+            os.remove(os.path.join(self.repo, 'dirty-%02d.txt' % n))
+
+        git(self.repo, 'switch', '-q', '-c', 'impl/base')
+        git(self.repo, 'push', '-q', 'origin', 'impl/base')
+        bindir = os.path.join(self.tmp, 'bin')
+        os.makedirs(bindir)
+        fake = os.path.join(bindir, 'gh')
+        with open(fake, 'w', encoding='utf-8') as fh:
+            fh.write('#!/usr/bin/env bash\n'
+                     '[ "$1 $2" = "repo view" ] && exit 0\n'
+                     'if [ "$1 $2" = "pr list" ]; then printf \'7 impl/base\\n9 impl/other\\n\'; exit 0; fi\n'
+                     'exit 1\n')
+        os.chmod(fake, 0o755)
+        code, out = run(ENV, self.repo, 'demo', '--no-pull', '--main', 'impl/base', PATH=bindir + ':/usr/bin:/bin')
+        self.assertEqual(code, 0, out)
+        self.assertEqual([l for l in out.splitlines() if l.startswith('OPEN_PR=')], ['OPEN_PR=9 impl/other'])
+
+    def test_cleanup_worktrees_says_what_a_kept_worktree_holds_and_removes_a_merged_one(self):
+        def worktree(name, start='main'):
+            path = os.path.join(self.tmp, name)
+            git(self.repo, 'worktree', 'add', '-q', '-b', name, path, start)
+            return path
+
+        def commit_in(path, name):
+            with open(os.path.join(path, name + '.txt'), 'w') as fh:
+                fh.write(name)
+            git(path, 'add', '-A')
+            git(path, 'commit', '-q', '-m', name)
+
+        merged = worktree('merged')  # side branch merged with --no-ff: removed
+        commit_in(merged, 'merged')
+        git(self.repo, 'merge', '-q', '--no-ff', 'merged', '-m', 'merge merged')
+        locked = worktree('locked')  # the same, locked: kept
+        commit_in(locked, 'locked')
+        git(self.repo, 'merge', '-q', '--no-ff', 'locked', '-m', 'merge locked')
+        git(self.repo, 'worktree', 'lock', locked)
+        fresh = worktree('fresh')  # created from main with no commit, main moves on: kept
+        ff = worktree('ff')  # merged by fast-forward: on the first-parent line, kept
+        commit_in(ff, 'ff')
+        git(self.repo, 'merge', '-q', '--ff-only', 'ff')
+        local = worktree('local')  # a commit of its own, nowhere else: kept
+        commit_in(local, 'local')
+        untracked = worktree('untracked')  # merged, with an untracked file: kept
+        commit_in(untracked, 'untracked')
+        git(self.repo, 'merge', '-q', '--no-ff', 'untracked', '-m', 'merge untracked')
+        with open(os.path.join(untracked, 'new.txt'), 'w') as fh:
+            fh.write('x')
+        ignored = worktree('ignored')  # merged, clean, holding a gitignored file: kept (remove would delete it)
+        with open(os.path.join(ignored, '.gitignore'), 'w') as fh:
+            fh.write('.env\n')
+        commit_in(ignored, 'ignored')
+        git(self.repo, 'merge', '-q', '--no-ff', 'ignored', '-m', 'merge ignored')
+        with open(os.path.join(ignored, '.env'), 'w') as fh:
+            fh.write('SECRET=local\n')
+        remote = os.path.join(self.tmp, 'remote.git')  # pushed and not merged: kept
+        git(self.tmp, 'init', '-q', '--bare', remote)
+        git(self.repo, 'remote', 'add', 'origin', remote)
+        pushed = worktree('pushed')
+        commit_in(pushed, 'pushed')
+        git(self.repo, 'push', '-q', 'origin', 'pushed')
+        detached = os.path.join(self.tmp, 'detached')
+        git(self.repo, 'worktree', 'add', '-q', '--detach', detached, 'merged')
+        commit_in(self.repo, 'main-moves')  # main moves on past fresh
+
+        kept = ['KEPT: %s (locked)' % locked,
+                'KEPT: %s (fresh)' % fresh,
+                'KEPT: %s (ff)' % ff,
+                'KEPT: %s (local) · 1 commit(s) in neither main nor a remote' % local,
+                'KEPT: %s (untracked) · local changes' % untracked,
+                'KEPT: %s (ignored) · ignored files' % ignored,
+                'KEPT: %s (pushed) · pushed, not merged into main' % pushed,
+                'KEPT: %s (detached)' % detached]
+        code, out = run(CLEANUP, self.tmp, self.repo, 'demo', '--dry-run')
+        self.assertEqual(code, 0, out)
+        lines = out.splitlines()
+        self.assertIn('WOULD REMOVE: %s (merged) · clean, merged into main' % merged, lines)
+        for line in kept:
+            self.assertIn(line, lines)
+        self.assertEqual(lines[-1], 'CLEANUP OK: 0 worktree(s) removed')
+        self.assertTrue(os.path.isdir(merged))
+
+        code, out = run(CLEANUP, self.tmp, self.repo, 'demo')
+        self.assertEqual(code, 0, out)
+        lines = out.splitlines()
+        self.assertIn('REMOVED: %s (merged) · clean, merged into main' % merged, lines)
+        for line in kept:
+            self.assertIn(line, lines)
+        self.assertEqual(lines[-1], 'CLEANUP OK: 1 worktree(s) removed')
+        self.assertFalse(os.path.exists(merged))
+        self.assertEqual(git(self.repo, 'branch', '--list', 'merged'), 'merged')  # the branch stays
+        for path in (locked, fresh, ff, local, untracked, ignored, pushed, detached):
+            self.assertTrue(os.path.isdir(path), path)
+        self.assertTrue(os.path.isfile(os.path.join(ignored, '.env')))
+        porcelain = git(self.repo, 'worktree', 'list', '--porcelain').splitlines()
+        self.assertTrue([l for l in porcelain if l == 'locked' or l.startswith('locked ')], porcelain)  # never unlocked
 
 
 if __name__ == '__main__':

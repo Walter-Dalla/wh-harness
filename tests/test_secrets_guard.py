@@ -16,6 +16,7 @@ import unittest
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 SCRIPT = os.path.join(ROOT, 'plugins', 'wh', 'scripts', 'secrets_guard.py')
+CORPUS = os.path.join(ROOT, 'tests', 'guard_corpus.json')  # Bash commands with the verdict each must keep
 
 FAKE = '''#!{python}
 import json, os, sys
@@ -279,8 +280,7 @@ class GuardBashTest(GuardCase):
         with open(os.path.join(ROOT, 'plugins', 'wh', 'hooks', 'hooks.json'), encoding='utf-8') as fh:
             hooks = json.load(fh)['hooks']
         self.assertIn('UserPromptSubmit', hooks)
-        (entry,) = hooks['PreToolUse']
-        self.assertEqual(entry['matcher'], 'Bash|Write|Edit|Read')
+        (entry,) = [e for e in hooks['PreToolUse'] if e['matcher'] == 'Bash|Write|Edit|Read']
         (hook,) = entry['hooks']
         self.assertEqual(hook['timeout'], 30)
         # PATH has git, python3 and the fake gitleaks only: the walk calls no external command (no dirname).
@@ -305,11 +305,11 @@ class GuardBashTest(GuardCase):
         os.makedirs(empty)
         deep = os.path.join(self.tmp, 'a', 'b', 'c')
         os.makedirs(deep)
-        for event in ('UserPromptSubmit', 'PreToolUse'):
-            command = hooks[event][0]['hooks'][0]['command']
+        self.assertLessEqual({'UserPromptSubmit', 'PreToolUse'}, set(hooks))
+        for event, command in [(e, h['command']) for e in hooks for entry in hooks[e] for h in entry['hooks']]:
             self.assertNotIn('dirname', command)
             for cwd in (deep, '/'):
-                with self.subTest(event=event, cwd=cwd):
+                with self.subTest(event=event, command=command, cwd=cwd):
                     proc = subprocess.run([bash, '-c', command], input='{}', cwd=cwd, timeout=5,
                                           env={'PATH': empty, 'CLAUDE_PLUGIN_ROOT': os.path.join(self.tmp, 'none')},
                                           stdout=subprocess.PIPE, stderr=subprocess.PIPE, universal_newlines=True)
@@ -395,6 +395,57 @@ class GuardBashTest(GuardCase):
         self.assertIn('--no-verify skips the checks',
                       self.reason(self.bash('cat <<< "(" ; echo "$(git commit -n -m x)"')))
         self.assertEqual(self.calls(), [])
+
+    def test_case_pattern_and_comment_inside_a_substitution(self):
+        """A `)` that ends a case pattern or sits in a comment does not close the `$( … )` around it."""
+        for command in ('echo "$(case a in a) git commit --no-verify -m x;; esac)"',
+                        'echo "$(case a in a|b) git commit --no-verify -m x;; esac)"',
+                        'echo "$(case a in a) case b in b) git commit --no-verify -m x;; esac;; esac)"',
+                        'echo "$(echo hi # a ) b\ngit commit --no-verify -m x)"',
+                        'echo "$(echo hi;# a ) b\ngit commit --no-verify -m x)"'):
+            with self.subTest(command=command):
+                self.assertIn('--no-verify skips the checks', self.reason(self.bash(command)))
+        for command in ('echo "$(echo a#b)"', 'echo "$(echo caser) git commit --no-verify -m x"',
+                        'echo "$(echo in-case) git commit --no-verify -m x"',
+                        'echo "$(echo esac) git commit --no-verify -m x"'):
+            with self.subTest(command=command):
+                self.assertPass(self.bash(command))
+        self.assertEqual(self.calls(), [])
+
+    def test_double_paren_substitution_is_read_again(self):
+        """When `$((` is no arithmetic, bash runs it as a command substitution holding a subshell."""
+        for command in ('echo "$((cd /tmp) ; git commit --no-verify -m x)"',
+                        'echo $((cd /tmp) ; git commit --no-verify -m x)',
+                        'echo "$(echo "$((cd /tmp) ; git commit --no-verify -m x)")"'):
+            with self.subTest(command=command):
+                self.assertIn('--no-verify skips the checks', self.reason(self.bash(command)))
+        for command in ('echo "$((1 + 2))"', 'echo "$(( (1 + 2) * 3 ))"', 'echo $((1<<2))',
+                        'echo $((1<<2)) && echo "$(echo ok)"'):
+            with self.subTest(command=command):
+                self.assertPass(self.bash(command))
+        self.assertEqual(self.calls(), [])
+        self.assertPass(self.bash('echo $((1<<2)) && git commit -m x'))
+        self.assertEqual(len(self.calls()), 1)
+
+    def test_corpus_verdicts(self):
+        """Every command of tests/guard_corpus.json keeps its verdict: `deny` (the deny output), `scan` (no deny, the
+        fake gitleaks ran) or `pass` (no output, no gitleaks run). A change to the Bash reader runs them all."""
+        with open(CORPUS, encoding='utf-8') as fh:
+            corpus = json.load(fh)
+        self.assertGreaterEqual(len(corpus), 15)
+        for entry in corpus:
+            with self.subTest(entry['why'], command=entry['command']):
+                os.path.exists(self.args_file) and os.remove(self.args_file)
+                proc = self.bash(entry['command'])
+                if entry['verdict'] == 'deny':
+                    self.reason(proc)
+                elif entry['verdict'] == 'scan':
+                    self.assertPass(proc)
+                    self.assertNotEqual(self.calls(), [])
+                else:
+                    self.assertEqual(entry['verdict'], 'pass')
+                    self.assertPass(proc)
+                    self.assertEqual(self.calls(), [])
 
 
 class GuardFilesTest(GuardCase):
@@ -580,6 +631,26 @@ class GuardFilesTest(GuardCase):
         for name, line in denied:
             with self.subTest(file=name, line=line):
                 proc = self.write(os.path.join(self.repo, name), line)
+                self.assertIn('(password assignment)', self.reason(proc))
+                self.assertNotIn(v, proc.stdout + proc.stderr)
+
+    def test_stray_quote_before_a_password_value_is_a_known_limit(self):
+        """Known limit of docs/MANUAL.md § 3.6: a stray quote earlier on the line makes the value's first quote read
+        as closing that string, as in a `"Password: "` label, so the line is not reported. The characters are a
+        well-formed string and a bare word; a rule that reported them would report every such label."""
+        path, v = os.path.join(self.repo, 'conf.yml'), self.VALUE
+        # The known limit: a stray quote opened after a space, then the name and a value in the same quotes.
+        for line in ('desc: say "hi, ' + PW + ': "' + v + '"', "desc: say 'hi, " + PW + ": '" + v + "'"):
+            with self.subTest(line=line):
+                self.assertPass(self.write(path, line))
+        denied = [
+            "desc: don't set " + PW + ": '" + v + "'",  # a stray apostrophe inside a word opens no string
+            'desc: say "hi", ' + PW + ': "' + v + '"',  # a balanced string before
+            PW + ': "' + v + '"',  # the plain line
+        ]
+        for line in denied:
+            with self.subTest(line=line):
+                proc = self.write(path, line)
                 self.assertIn('(password assignment)', self.reason(proc))
                 self.assertNotIn(v, proc.stdout + proc.stderr)
 

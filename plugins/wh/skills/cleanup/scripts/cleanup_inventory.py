@@ -2,9 +2,10 @@
 """Inventory of a /wh:implementation run for /wh:cleanup: plan items x commits, old paths and old names cited in *.md,
 and the run's .impl files an open pending file still cites.
 
-    cleanup_inventory.py <slug> [--root <dir>] [--main <branch>] [--ref <ref>] [--plan <path>]
+    cleanup_inventory.py <slug> [--root <dir>] [--main <branch>] [--ref <ref>] [--plan <path>] [--pending <dir>]
 
-Defaults: `--root .`, `--main main`, `--ref impl/<slug>`, `--plan <root>/.impl/<slug>/PLAN.md`. Everything but the
+Defaults: `--root .`, `--main main`, `--ref impl/<slug>`, `--plan <root>/.impl/<slug>/PLAN.md`, `--pending
+<root>/pending` (the folder of the pending files: absolute, or relative to `--root`). Everything but the
 plan and the pending files is read from git objects at `<ref>` (no checkout). Five blocks, in this order, each
 heading always printed and `—` on a block with nothing:
 
@@ -14,8 +15,8 @@ heading always printed and `—` on a block with nothing:
     OLD NAMES             `<name> · <file.md>:<line> …`, identifiers of removed non-.md lines that no tracked
                           non-.md file at <ref> holds any more and some *.md at <ref> still cites, sorted by name
     CITED BY PENDING      `<.impl path> ← <pending file name>`, one per path under `.impl/<slug>/` that a
-                          `P-*.md` of `<root>/pending/` whose first 10 lines say `status: open` cites (read from
-                          disk; no `pending/` folder = `—`), by file name then path. The script still deletes
+                          `P-*.md` of the `--pending` folder whose first 10 lines say `status: open` cites (read
+                          from disk; no such folder = `—`), by file name then path. The script still deletes
                           nothing: /wh:cleanup and phase 6 read this block before removing `.impl/<slug>/`.
 
 Plan ids are the first cells `<letters, digits, - or _>-<number>` of the plan table rows; a commit counts for every
@@ -32,7 +33,7 @@ NAME = re.compile(r'[A-Za-z_][A-Za-z0-9_]{3,}')
 WORD = re.compile(r'[A-Za-z0-9_]+')
 PENDING = re.compile(r'^P-.*\.md$')
 OPEN = re.compile(r'^status:\s*open\s*$')
-OPTIONS = ('--root', '--main', '--ref', '--plan')
+OPTIONS = ('--root', '--main', '--ref', '--plan', '--pending')
 
 
 class Failed(Exception):
@@ -194,10 +195,9 @@ def names_block(root, ref, span):
     return lines
 
 
-def pending_block(root, slug):
-    """The `.impl/<slug>/` paths each open pending file of `<root>/pending/` cites."""
+def pending_block(folder, slug):
+    """The `.impl/<slug>/` paths each open pending file of `folder` cites."""
     lines = ['CITED BY PENDING']
-    folder = os.path.join(root, 'pending')
     cite = re.compile(r'(?<![\w.-])\.impl/' + re.escape(slug) + r'/[^\s`\'"()\[\]<>,;|]*')
     names = sorted(n for n in os.listdir(folder) if PENDING.match(n)) if os.path.isdir(folder) else []
     for name in names:
@@ -222,6 +222,7 @@ def main(argv):
         main_branch = opts.get('--main', 'main')
         ref = opts.get('--ref', 'impl/%s' % slug)
         plan = opts.get('--plan', os.path.join(root, '.impl', slug, 'PLAN.md'))
+        pending = os.path.join(root, opts.get('--pending', 'pending'))   # an absolute --pending stays as it is
         if not os.path.isdir(root):
             raise Failed('%s is not a folder' % root)
         git(root, 'rev-parse', '--git-dir')
@@ -231,7 +232,7 @@ def main(argv):
         commits = [tuple(line.split(' ', 1)) if ' ' in line else (line, '') for line in log.splitlines()]
         span = '%s...%s' % (main_branch, ref)
         out = (items_block(plan_ids(plan), plan, commits) + paths_block(root, ref, span)
-               + names_block(root, ref, span) + pending_block(root, slug))
+               + names_block(root, ref, span) + pending_block(pending, slug))
     except Failed as exc:
         print('CLEANUP_INVENTORY FAILED: %s' % exc)
         return 2

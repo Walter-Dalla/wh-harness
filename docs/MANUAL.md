@@ -21,20 +21,20 @@ The rule that holds the two halves together: **the skill has the procedure, the 
 | Adoption | `plugins/wh/skills/adopt/SKILL.md` (`/wh:adopt`) + `scripts/check.py` + `templates/agents/` | diagnoses a new repo and creates what is missing (§4); the script is the deterministic diagnosis; the templates are the project's `Explore` and `Plan` agents |
 | `/wh:implementation` support | `plugins/wh/skills/implementation/TRIAGE.md`, `LANES.md`, `ENVIRONMENT.md`, `REPORT.md`, `CONSULT.md`, `CLOSE.md`, `PLANNED.md`, `INTAKE.md`, `RISKS.md`, `PENDING.md`, `scripts/` | triage and plan format; parallel lanes; agent environment and protocol; retros and report; consultations, phase 6, the start from a consolidated plan and the intake of phase 1, each read only when its moment comes; the enricher's risk list; pending file format; `intake.sh` and `impl_env.sh` (phase 1), `plan_state.sh` (the marker of a consolidated plan, §4.2), `plan_lint.sh` (disjoint files between the lanes of a wave) and `lane_scope_lib.sh` (the lane-header reading it shares with `scope.sh`), `board.sh`, `agent_chat.sh`, `acceptance.py`, `preflight.sh`, `scope.sh`, `merge_lane.sh`, `cleanup_worktrees.sh`, `lane_prompt.sh`, `wave_prep.sh`, `profile_run.sh`, `report_skeleton.py`, `new_names.py`, `agent_cost.py` |
 | `/wh:quick` support | `plugins/wh/skills/quick/scripts/quick.sh` | `start` (worktree `quick/<slug>` from the remote main), `gate` (size and contract-path limits), `finish` (push, PR, worktree removed), `drop` (§4.1) |
-| `/wh:cleanup` support | `plugins/wh/skills/cleanup/scripts/cleanup_inventory.py` | inventory of `/wh:cleanup` § 1 |
+| `/wh:cleanup` support | `plugins/wh/skills/cleanup/scripts/cleanup_inventory.py` | inventory of `/wh:cleanup` § 1; its `CITED BY PENDING` block lists the files of `.impl/<slug>/` an open pending file cites (`--pending <dir>` names the pending folder, default `<root>/pending`), copied into that file before the folder is deleted |
 | `/wh:qa-visual` support | `plugins/wh/skills/qa-visual/scripts/cdp.mjs` | page driver for a web client with no harness in the repo: steps from a JSON file (`goto`, `click`, `type`, `key`, `wait`, `eval` with `expect`, `shot`, `size`, `scheme`, `storage`) over the DevTools protocol; no dependency beyond Node 22 and a Chromium; also what a lane or the enricher uses for a browser check during `/wh:implementation` |
 | Manifests | `plugins/wh/.claude-plugin/plugin.json` and `icon.png`, `plugins/wh/README.md`, `.claude-plugin/marketplace.json` | what the plugin directory reads; `claude plugin validate --strict` on both (§6) |
 | Agents | `plugins/wh/agents/impl-structure.md`, `impl-enrich.md`, `impl-dev.md`, `impl-qa.md` | subagents of `/wh:implementation` (`subagent_type: "wh:impl-dev"`…) |
 | Project agents | `<repo>/.claude/agents/Explore.md`, `Plan.md` (copied by `/wh:adopt agents` from `plugins/wh/skills/adopt/templates/agents/`) | override Claude Code's native `Explore` and `Plan` with versions that follow the repo's rules (§4, step 8) |
-| Hooks | `plugins/wh/hooks/hooks.json`, `plugins/wh/scripts/` | deterministic hooks: `prompt-graph` (`UserPromptSubmit`; only runs with `context.json` in the cwd or above) and the secrets guard (`PreToolUse` on `Bash`, `Write`, `Edit` and `Read`; only runs with `.claude/profile/` in the cwd or above), §3.6; `shell_words.py` is the shared reader of a Bash text (its simple commands as word lists), used by the guard and by `agent_cost.py` |
+| Hooks | `plugins/wh/hooks/hooks.json`, `plugins/wh/scripts/` | deterministic hooks: `prompt-graph` (`UserPromptSubmit`; only runs with `context.json` in the cwd or above), the secrets guard (`secrets_guard.py`, `PreToolUse` on `Bash`, `Write`, `Edit` and `Read`; only runs with `.claude/profile/` in the cwd or above), §3.6, and the CodeGraph guard (`codegraph_guard.py`, `PreToolUse` on `Read`, `Grep`, `Bash` and the CodeGraph MCP tools; same folder, plus a `.codegraph/` index), §3.7; `shell_words.py` is the shared reader of a Bash text (its simple commands as word lists), used by both guards and by `agent_cost.py` |
 | Project common profile | `<repo>/.claude/profile/_common.md` | clone, toolchain, git, ports, navigation, docs, limits |
 | Per-skill profile | `<repo>/.claude/profile/<skill>.md` | only what that skill uses; cites `_common § X` instead of repeating |
 | Hook sources | `<repo>/.claude/profile/context.json` | turns `prompt-graph` on in the project and says where glossary, features and CodeGraph are |
 | Plugin declaration in the project | `<repo>/.claude/settings.json` | makes whoever clones the project receive the plugin (§4) |
 | Pending folder | `<repo>/pending/` (gitignored) | owner's open items, one file per item, local to the clone and never committed; written by a `/wh:pending` capture session, intake of `/wh:plan` and `/wh:implementation`, and home of what a run leaves open (§5.4) |
 | Retro folder | `<repo>/retro/` (gitignored) | every retro `/wh:retro` writes, in English, one file `<YYYY-MM-DD-HHMMSS>[-<label>].md` named by `plugins/wh/skills/retro/scripts/retro_path.sh`; local to the clone |
-| Graph cache | `~/.cache/walter-harness/<hash of the repo path>.json` (or `$WH_CACHE_DIR`) | generated; never version it |
-| Flow page | `site/flow.html` → [walter-dalla.github.io/wh-harness/flow.html](https://walter-dalla.github.io/wh-harness/flow.html) | interactive step-by-step of the agents and the files each one touches; deployed by `.github/workflows/pages.yml` on push to `main` under `site/**`; Portuguese and English in the one file: the workflow copies it to `/pt/` and `/en/` and the page picks its language from the path (then `?lang=`, then the browser); `?embed=1` for the portfolio's iframe (no header, title or padding; `postMessage` `wh-flow:theme` and `wh-flow:lang` in, `wh-flow:height` out); `tests/test_site_refs.py` keeps its paths real and its two languages paired |
+| Graph cache | `~/.cache/wh-harness/<hash of the repo path>.json` (or `$WH_CACHE_DIR`) | generated; never version it |
+| Flow page | `site/flow.html` → [walter-dalla.github.io/wh-harness/flow.html](https://walter-dalla.github.io/wh-harness/flow.html) | interactive step-by-step of the agents and the files each one touches; deployed by `.github/workflows/pages.yml` on push to `main` under `site/**`; Portuguese and English in the one file: the workflow copies it to `/pt/` and `/en/` and the page picks its language from the path (then `?lang=`, then the browser); `?embed=1` for a host page's iframe (no header, title or padding; `postMessage` `wh-flow:theme` and `wh-flow:lang` in, `wh-flow:height` out); `tests/test_site_refs.py` keeps its paths real and its two languages paired |
 
 ---
 
@@ -59,7 +59,7 @@ Paths to the plugin's own files (templates, scripts, the retro) are written as `
 Practical consequences:
 
 - **The profile is read only by the skill.** It does not load on its own in the session; that is why it can be dense and factual.
-- **Target size:** `_common.md` ≤ 40 lines, `<skill>.md` ≤ 60. The excess becomes a repo doc the profile points at.
+- **Target size:** `_common.md` ≤ 3000 characters, `<skill>.md` ≤ 4500. The excess becomes a repo doc the profile points at. Over the target, `check.py` warns with the size, the three largest sections with who cites each (`profile § X` or `_common § X` in the plugin's skills and agents, read when the check runs) and the sections nobody cites; it never says a section is safe to move, because `impl-dev` and `impl-qa` read both profile files whole.
 - **No shadowing:** the plugin's skills have a prefix (`/wh:implementation`), so a project skill with the short name (`<repo>/.claude/skills/implementation/`) coexists with it, but confuses. When migrating a project that already had its own skills, their facts move into the profile and the old folder leaves (`git rm -r .claude/skills/<skill>`).
 - **Worktrees:** the profile is versioned, so every agent worktree is born with it.
 - **Profile commands run as code.** `profile_run.sh` and `acceptance.py` run the commands of the profile and of the plan with `bash -c`: adopt the harness only in a repository you trust (`SECURITY.md`, Trust model).
@@ -80,16 +80,17 @@ The command uses `python3`; on a native Windows without that name (`python`/`py`
 
 The script receives the event as JSON on stdin (`prompt`, `cwd`), matches the text against a domain graph and returns `hookSpecificOutput.additionalContext`. That text enters the model's context together with the prompt. There is no LLM, network or randomness: the same prompt with the same sources always produces the same output.
 
-Example output (from a Portuguese-language project, `idioma: pt`):
+Example output (the demo of `examples/demo`), for the prompt "the shelf shows a drill out of service but the rental still goes through":
 
 ```
-[wh:prompt-graph] Contexto determinístico (glossário + features + CodeGraph); só ponteiros, confira antes de afirmar.
-Evite "vitrine": o termo é Balcão (`Counter`)
-Termos: Balcão = `Counter` · Porção = portion (`Portions`)
-Ler: docs/features/balcoes.md (Balcões e pratos preferidos) · docs/features/cozinha.md (Cozinha e cardápio)
-Interage com: tudo-pronto, fregueses, despensa, clientes, reputacao, decorar
-Símbolos: CounterService Backend/Src/Services/CounterService.cs:48 · Counter …/Counter.cs:3
+[wh:prompt-graph] Deterministic context (glossary + features + CodeGraph); pointers only, verify before asserting.
+Avoid "shelf": the term is Rack (tools ready to rent) (`Rack`, `RackSlot`)
+Terms: Rental = `Rental`, `RentalService`
+Read: docs/features/inventory.md (Tool rack and maintenance) · docs/features/rentals.md (Rentals, pickup and return)
+Symbols: Rental src/rentals/rental.py:5 · MaintenanceSchedule src/inventory/maintenance_schedule.go:20 · RentalService src/rentals/rental_service.py:12 · Rack src/inventory/rack.go:8 · PickupWindow src/rentals/pickup_window.py:1
 ```
+
+With `"language": "pt"` the labels come in Portuguese.
 
 The output has pointers only and a `max_chars` cap. The model decides what to open. A prompt with no domain term injects nothing.
 
@@ -125,21 +126,21 @@ The output has pointers only and a `max_chars` cap. The model decides what to op
 
 - **Term → feature:** when some key of the term appears in the body of the feature file. Weight 1, split among the linked features.
 - **Feature → feature:** `[x](x.md)` links of the `## Interactions` section. They become the "Interacts with" line of the highest-scoring feature.
-- **Symbol → `file:line`:** read-only query to the CodeGraph SQLite (`nodes.name`). When the same name appears more than once, the one with the best kind wins (class, then interface, route, method…), outside a test folder and with the shortest path. The `class_name_globs` globs resolve `class_name X` of Godot scripts, which are not in the index.
+- **Symbol → `file:line`:** read-only query to the CodeGraph SQLite (`nodes.name`). When the same name appears more than once, the one with the best kind wins (class, then interface, route, method…), outside a test folder and with the shortest path. For files the index does not cover, each `declarations` entry of `context.json` gives a glob and a regex: in the first 4000 characters of each file of the glob, the first group of the first match is a symbol at `<path>:1` (e.g. `^module\s+(\w+)`). A name the index already resolved keeps its place there.
 
-**Avoid rule:** a quoted synonym only becomes a warning when it is not a proper term of another row. Example: "nível" is avoided in "Tier", but it is the term Nível, so it produces no warning.
+**Avoid rule:** a quoted synonym only becomes a warning when it is not a proper term of another row. Example: "return" is avoided in "Maintenance", but it is the term Return, so it produces no warning.
 
 ### 3.4 Query (per prompt)
 
-1. **Normalization** (the same for prompt and keys): NFKD without accents, lowercase, tokens `[a-z0-9_]+` and a simple PT-BR plural stem (`-ões`/`-ães` → `-ão`, `-ais` → `-al`, `-eis` → `-el`, `-ns` → `-m`, final `-s`). Identifiers become a single token (`CounterService` → `counterservice`).
+1. **Normalization** (the same for prompt and keys): NFKD without accents, lowercase, tokens `[a-z0-9_]+` and a simple plural stem with rules per `language`: every language drops a final `-s` (not `-ss`, and only in a word longer than 3 characters), and `pt` first tries `-ões`/`-ães` → `-ão`, `-ais` → `-al`, `-eis` → `-el` and `-ns` → `-m`. Identifiers become a single token (`RentalService` → `rentalservice`).
 2. **Greedy n-gram matching**, from the longest (5 tokens) to the shortest. A token already used does not enter a shorter match.
 3. **Scoring:** each matched key adds `weight / number of features it points at` to each feature. Each matched term adds 1 split among the features linked to it.
 4. **Output:**
    - Avoid warnings (up to 2);
-   - terms (up to `max_termos`);
+   - terms (up to `max_terms`);
    - features with score ≥ `min_score` (up to `max_features`);
-   - neighbors of the first feature (up to `max_interage`);
-   - symbols (up to `max_simbolos`): first those cited in the prompt, then the features' entry symbols, alternating between them.
+   - neighbors of the first feature (up to `max_interactions`);
+   - symbols (up to `max_symbols`): first those cited in the prompt, then the features' entry symbols, alternating between them.
 
 ### 3.5 Cache and performance
 
@@ -154,7 +155,7 @@ A second hook of the plugin, `plugins/wh/scripts/secrets_guard.py`, stops a secr
 
 Per tool:
 
-- **`Bash`**: every simple command of the text (read by `shell_words.py`) that is `git [options] commit` or `git [options] push`; the repository is the `-C` directory, else the event's cwd. Leading `NAME=value` words and the wrappers `env`, `sudo`, `timeout` (with its duration), `nice`, `command`, `exec`, `nohup` and `time`, with their options, are skipped. So are the reserved words `if`, `then`, `elif`, `else`, `do`, `while`, `until`, `!` and `{` before a command, and `function` with its name. `bash -c`, `sh -c`, `eval` and the command substitutions the shell would run (backquotes and `$( … )`, unquoted or double-quoted) are read again (at most 3 levels deep). A process substitution, `<( … )` or `>( … )`, is read again the same way, and the options of `bash` that take an argument (`--rcfile`, `--init-file`, `-o`, `-O`) are stepped over before `-c`. A substitution inside single quotes, a comment or a heredoc with a quoted delimiter is text, so a commit message that quotes a git command is not a call. A text the parser cannot read (an unbalanced quote, or deeper than 3 levels) that still holds `git` and later `commit` or `push` as whole words is scanned anyway in the cwd: a scan too many costs a second, a missed one costs a leak.
+- **`Bash`**: every simple command of the text (read by `shell_words.py`) that is `git [options] commit` or `git [options] push`; the repository is the `-C` directory, else the event's cwd. Leading `NAME=value` words and the wrappers `env`, `sudo`, `timeout` (with its duration), `nice`, `command`, `exec`, `nohup` and `time`, with their options, are skipped. So are the reserved words `if`, `then`, `elif`, `else`, `do`, `while`, `until`, `!` and `{` before a command, and `function` with its name. `bash -c`, `sh -c`, `eval` and the command substitutions the shell would run (backquotes and `$( … )`, unquoted or double-quoted) are read again (at most 3 levels deep), and so is the body of an arithmetic `$(( … ))`. A `$((` is an arithmetic only when the parenthesis after `$(` closes right before the final one; any other `$((` body is read as commands. Inside a substitution, a `case` pattern (`a)`) and a `#` comment do not end it (a word `case` counts wherever it stands alone, so the reader may read a little more text, never less), and a nested substitution or a parameter expansion `${ … }` (a `:-` default, a `#` pattern) is skipped as one unit, so a `)` inside it does not close the substitution around it. A process substitution, `<( … )` or `>( … )`, is read again the same way, and the options of `bash` that take an argument (`--rcfile`, `--init-file`, `-o`, `-O`) are stepped over before `-c`. A substitution inside single quotes, a comment or a heredoc with a quoted delimiter is text, so a commit message that quotes a git command is not a call. A text the parser cannot read (an unbalanced quote, or deeper than 3 levels) that still holds `git` and later `commit` or `push` as whole words is scanned anyway in the cwd: a scan too many costs a second, a missed one costs a leak.
   - `commit`: `gitleaks git --pre-commit --staged --redact --no-banner --report-format json`, the changes staged when the hook runs.
   - `push`: `gitleaks git --log-opts="<ref> --not --remotes=<remote>"` with the same flags, the commits on no ref of that remote; `<remote>` is the first word after `push` when `git remote` lists it, else `origin`; `<ref>` is the source of the first refspec after it, else `HEAD`. The raw-text fallback scans `HEAD --not --remotes` (every remote).
   - `--no-verify` on either, and `-n` on `commit` (on `push`, `-n` is a dry run and passes), is refused: it skips the checks of the repository. So is a `-c core.hooksPath=…` (or `--config-env=core.hooksPath=…`) before the subcommand, which skips the repository's hooks the same way. An abbreviation of `--no-verify` is refused too, from `--no-v` on. In a cluster of short options of `commit`, `-u` and `-S` end it with their attached value: `-uno` holds no `-n`.
@@ -187,7 +188,43 @@ Limits:
 - The commit scan sees only what is staged when the hook runs: `git commit -a` or `git commit <paths>` stage at commit time, so those changes reach gitleaks at the push scan.
 - The `Read` check does not see a `cat .env` in `Bash`: a speed bump, not a wall.
 - The file patterns are line regexes: a value split across lines passes, and code that names a password variable may be refused (`gitleaks:allow` on the line).
+- A stray quote earlier on a line hides a value after it: where a stray `"` comes first, the first quote of a value after a password name is read as the end of that string, so a password value in double quotes after it is not reported; the same for a stray `'` after a space (an apostrophe inside a word opens nothing). The neighbors are caught: a balanced string before the name, and a value in the other quote character.
+- `tests/guard_corpus.json` is the list of commands with the verdict each must get, which `tests/test_secrets_guard.py` runs again: a change to a reader of the guard adds its commands there.
 - gitleaks 8.19 or newer (`gitleaks git`); the flags of the commit scan (`--pre-commit --staged`) come from `gitleaks git --help` and were not checked against a real binary by the run that wrote the guard (the tests use a fake `gitleaks`). Both argument lists are module constants of the script (`COMMIT_SCAN`, `LOG_SCAN`): a version that needs other flags is one edit.
+
+### 3.7 The CodeGraph guard (`PreToolUse`)
+
+A third hook, `plugins/wh/scripts/codegraph_guard.py`, refuses a read of indexed code until the agent has queried the CodeGraph index: the order "index first, then grep" of § Navigation stops depending on the agent obeying it. `hooks.json` calls it on `PreToolUse` with the matcher `Read|Grep|Bash|mcp__.*codegraph.*` (timeout 5 s), only when a folder with `.claude/profile/` is at the cwd or above; the script then needs a `.codegraph/codegraph.db` at the cwd or above. It runs inside subagents too. It never rewrites a call: it denies it or stays silent.
+
+A file is indexed when the `files` table of the index lists it, so the guard carries no list of languages or extensions. What it refuses:
+
+- **`Read`** of an indexed file.
+- **`Grep`** on an indexed file, or on a folder that holds one (no `path` = the cwd), unless its `glob` matches no indexed file there.
+- **`Bash`**: a reader (`cat`, `head`, `tail`, `less`, `more`, `nl`, `sed`, `awk`, `grep`, `egrep`, `fgrep`, `rg`, also behind `rtk`, and `rtk read`) with an indexed file among its operands, or a recursive `grep` or an `rg` on a folder that holds one, unless its `--include` or `-g` globs match none. The text is read by `shell_words.py`, like in §3.6.
+
+The model sees this deny reason, where `<what>` is `<path> is indexed (<language>)` or `<folder>/ holds indexed files (<language>)`:
+
+```
+CodeGraph first: <what>. Query the index before reading it: the codegraph_explore tool, or codegraph explore -p <root> "<symbols or question>". Reads of indexed code then pass for <minutes> minutes.
+```
+
+**Unlock.** A call of a CodeGraph MCP tool, or `codegraph explore` in `Bash`, touches an empty stamp file in `guard/` of the cache folder (`~/.cache/wh-harness/`, or `$WH_CACHE_DIR`), and reads of indexed code pass while the stamp is younger than the window: 600 s, or the seconds of `WH_CODEGRAPH_WINDOW` (a negative or unreadable value falls back to 600). The stamp belongs to one agent (its agent id, else the session id): what one agent queried is not in another's context. `WH_CODEGRAPH_GUARD=0` in the session environment turns the guard off.
+
+Never a code read, so it always passes:
+
+- the body of a heredoc and the target of a redirection;
+- a command that is not one of the readers (a test runner, a build, `git`);
+- an option and its value, and the search pattern of a grep;
+- a command the project's profile cites in backticks (a `.md` file of `.claude/profile/`): it is the project's own check.
+
+The guard never blocks on its own error: an index it cannot read passes in silence; a stamp it cannot write (else no query could ever unlock) and any other error pass with one stderr line.
+
+Limits:
+
+- What passes unseen: operands resolve against the event's cwd, so `cd x && cat f` is not followed; a word the shell computes (`$`, `*`, `?`, a backquote); a recursive `grep` or an `rg` with no path; the text inside `bash -c`, `eval` or a double-quoted substitution; `cat < file`.
+- What is refused although no read is meant: `sed -i` on an indexed file, and a `Grep` narrowed only by `type` on a folder that holds indexed files (only `glob` narrows it). One query unlocks both.
+- An agent worktree without its own `.codegraph/` is not guarded: the index of the clone does not list the worktree's files.
+- The stamp files, one per agent, are never cleaned up.
 
 ---
 
@@ -202,15 +239,17 @@ Two ways to have the plugin:
   claude plugin install wh@wh-harness
   ```
 
-- **Maintainer** (whoever edits the harness): from the directory, without push. Claude Code copies the plugin to a cache: after editing, run the `update` and open a new session (without it, the next session still loads the old version; seen in Claude Code 2.1.312).
+- **Maintainer** (whoever edits the harness): from the directory, without push. Current Claude Code reads a plugin from a directory marketplace in place: an edit loads at the next session or after `/reload-plugins`. Older versions copied the plugin to a cache, so an edit needed the `update` below and a new session (seen in Claude Code 2.1.312).
 
   ```bash
-  git clone https://github.com/Walter-Dalla/wh-harness ~/walter-harness
-  claude plugin marketplace add ~/walter-harness
+  git clone https://github.com/Walter-Dalla/wh-harness "<harness clone>"
+  claude plugin marketplace add "<harness clone>"
   claude plugin install wh@wh-harness
   claude plugin list | grep -A4 'wh@'            # Status: ✔ enabled
-  claude plugin update wh@wh-harness             # after each edit in the harness
+  claude plugin update wh@wh-harness             # only on a Claude Code that copies the plugin to a cache
   ```
+
+**After updating.** For a GitHub marketplace, first `claude plugin marketplace update wh-harness` (the local copy of the marketplace is only as fresh as its last refresh, and Claude Code's auto-update is off by default for a marketplace that is not Anthropic's), then `claude plugin update wh@wh-harness`, then a new session. Then run `/wh:adopt check` at the root of each project that uses the plugin and fix what it prints: `OUTDATED plugin` (the update did not reach this session), `OUTDATED agents` (`/wh:adopt agents` copies the templates again), the `.claude/perfil/` layout of before 0.7.0 (`profile folder`, with the rename), and a `.claude/skills/` folder under an old name (`old skill`: `adotar`, `limpeza` and `perfil` are reported as the old names of `adopt`, `cleanup` and `profile`).
 
 **Session model for `/wh:implementation`.** The profile § Models chooses the subagents' model (no rule: `impl-enrich` on `fable` with `effort: medium` fixed in its frontmatter (`fable` is the family alias, not a pinned id: on Claude Code 2.1.322 the enricher dispatched with it ran Fable 5.2 (`claude-fable-5-2`), seen 2026-11-10; nothing is pinned, so a newer Fable arrives with the alias), the `code` QA, the structurer and the final QA of a small task with no contract item on `sonnet`, the rest on `opus`; `impl-enrich` and `impl-dev` ask for a one-hour prompt cache (`experimental: cacheTtl: 1h`, Claude Code 2.1.248+), because both are resumed minutes later with their whole context); the orchestrator runs on the session's model, and it pays most of the bill (72–77% of the cost in the two runs of the 2026-10-28 test drive, with the session on the most expensive model). For harness tasks, open the session with `claude --model opus`. Since 0.10.0 every report has a `## Cost` section: `agent_cost.py --session <id> --cwd <root>` reads the session's transcripts under `~/.claude/projects/` (read only) and prints tokens per agent and model with each one's share of the weighted tokens (input ×1, cache write ×1.25 or ×2 for the one-hour lifetime, cache read ×0.1, output ×5; not dollars).
 
@@ -225,14 +264,14 @@ The gate is the definition of quick: at most 3 files and 40 changed lines, no fi
 Since 0.13.0 the road from "I found a bug" to the PR can be walked in three calls, each one optional:
 
 1. **`/wh:pending [first items]`** turns the conversation into a capture session: every message of the owner from then on is one or more items, and each becomes a pending file (§5.4) written by the main session itself: split, a short lookup (the `[wh:prompt-graph]` block of the message, then CodeGraph or `git grep`, at most three per item), `intake.sh --next` for the id, one `Write`. Nothing is fixed, planned or committed, no subagent runs and the owner is asked nothing: a doubt goes under `## Open questions` of the file. A message that adds to an item edits its file (`merged`). The mode ends in words ("done") or at the next `/wh:plan` or `/wh:implementation`. Only the owner turns it on (`disable-model-invocation`).
-2. **`/wh:plan [P-NNN …]`** consolidates: it runs phases 1 and 2 of `/wh:implementation` (it reads that `SKILL.md` and follows it: pull, intake, `impl_env.sh`, structurer when the request is raw, enricher analysis, the owner's questions, `PLAN.md` checked) and stops before any code. The check ends with `plan_lint.sh <root> <slug>` (no two lanes of one wave own the same file; `OVERLAP:` lines go back to the enricher), and only after it exits 0 does `plan_state.sh mark <root> <slug> <pending files>` write the marker `<root>/.impl/<slug>/consolidated` (`SLUG`, `DATE`, `MAIN`, `BASE`, `PENDING_DIR`, `PENDING`) and the owner gets the plan's summary. Its own intake passes `--no-plan`: calling it again, after capturing more, writes a new plan for everything open, and the plan it replaces loses its marker (`SUPERSEDED=<slug>`: its folder and integration worktree are removed).
+2. **`/wh:plan [P-NNN …]`** consolidates: it runs phases 1 and 2 of `/wh:implementation` (it reads that `SKILL.md` and follows it: pull, intake, `impl_env.sh`, structurer when the request is raw, enricher analysis, the owner's questions, `PLAN.md` checked) and stops before any code. The check ends with `plan_lint.sh <root> <slug>` (no two lanes of one wave own the same file; `OVERLAP:` lines go back to the enricher; a lane above the ceiling of 6 items or 15 files with no `Exception: <why>` line in its header is a `CEILING:` line and goes back the same way), and only after it exits 0 does `plan_state.sh mark <root> <slug> <pending files>` write the marker `<root>/.impl/<slug>/consolidated` (`SLUG`, `DATE`, `MAIN`, `BASE`, `PENDING_DIR`, `PENDING`) and the owner gets the plan's summary. Its own intake passes `--no-plan`: calling it again, after capturing more, writes a new plan for everything open, and the plan it replaces loses its marker (`SUPERSEDED=<slug>`: its folder and integration worktree are removed).
 3. **`/wh:implementation`** (typed, or called by the session when the owner asks in words to implement or execute something) looks for that marker in phase 1: `intake.sh` prints `INTAKE=plan` when a consolidated plan covers the files (no argument: the oldest plan whose pending files are all still open; ids: only the plan of exactly those files), with `UNPLANNED=` and `OTHER_PLANS=` for what stays outside the run. The orchestrator then reads `PLANNED.md` in place of phase 2: `plan_state.sh check` answers `PLAN FRESH` (straight to phase 3) or `PLAN STALE` (a pending file edited after the plan, or the main branch changed a file the plan names: an enricher is dispatched with a `REFRESH` message, corrects analysis, plan and lanes in place, and the plan is marked again). Then, fresh plan included, `plan_lint.sh <root> <slug>` runs again (the owner may have edited a lane file, which `check` does not read): `OVERLAP:` lines go to an enricher, `PLAN_LINT FAILED` stops the run. No marker = the run consolidates by itself, as before.
 
 The pending files stay `status: open` through the plan; the link is the marker, never a line of the file. The enricher that wrote the plan dies with the planning session: the implementation run dispatches one only at the first message that needs it (refresh, consultation, `WAVE`), with "You did not write this plan: read ANALYSIS.md, PLAN.md and the lane files" in its prompt; called in the same session as `/wh:plan`, it resumes the live one. The planning session's tokens are saved in `.impl/<slug>/cost-plan.md` and enter the report's `## Cost` under "Planning session". Not yet run in a real session (to verify: the `grep` injection at the top of the capture skill, the mode holding across many messages and a compaction, and a `/wh:implementation` that starts at phase 3).
 
-**Two intakes.** `/wh:implementation <free text>`: raw request; the `impl-structure` subagent turns it into pending files, then the enricher reads them (since 0.10.0 a raw request that is a single change and names no pending file skips the structurer: the enricher works from the request). `/wh:implementation P-001 [P-003 | pending/P-00x.md]`: straight to the enricher, with those files. `/wh:implementation` alone, or with words that only say "all" (`all`, `todas as pendências`): every `status: open` file of `pending/`, and only that folder. Another folder is read only when the owner names it in the request (`intake.sh --dir <folder>`). `intake.sh` decides the mode and the slug in phase 1; a file intake that a `/wh:plan` plan covers becomes `INTAKE=plan` (§4.2).
+**Two intakes.** `/wh:implementation <free text>`: raw request; the `impl-structure` subagent turns it into pending files, then the enricher reads them (since 0.10.0 a raw request that is a single change and names no pending file skips the structurer: the enricher works from the request). `/wh:implementation P-001 [P-003 | pending/P-00x.md]`: straight to the enricher, with those files. `/wh:implementation` alone, or with words that only say "all" (`all`, `todas as pendências`): every `status: open` file of `pending/`, and only that folder; above 15 files `intake.sh` adds a `LARGE=<n>` line and the orchestrator offers the owner a split. Another folder is read only when the owner names it in the request (`intake.sh --dir <folder>`). `intake.sh` decides the mode and the slug in phase 1; a file intake that a `/wh:plan` plan covers becomes `INTAKE=plan` (§4.2).
 
-In a new project, the short path is `/wh:adopt` at the root: it runs the diagnosis (`plugins/wh/skills/adopt/scripts/check.py --root .`, one `OK`/`MISSING`/`WARN` line per piece), calls `/wh:profile`, seeds the glossary and the feature map when the repo has a domain, writes `context.json`, `settings.json` and `.gitignore`, copies the project's `Explore` and `Plan` agents, and validates with `--build` and a `--query` (§6). `/wh:adopt check` only diagnoses. What it does not do: `codegraph init` (the owner's decision), commit, and fattening the feature map (`/wh:feature-docs`). The steps below are the same path, by hand:
+In a new project, the short path is `/wh:adopt` at the root: it runs the diagnosis (`plugins/wh/skills/adopt/scripts/check.py --root .`, one line per piece, in the states `OK`, `MISSING`, `OUTDATED`, `WARN` and `ACCEPTED`; `--json` prints the same lines as a list of objects with the keys `state`, `item` and `detail`), calls `/wh:profile`, seeds the glossary and the feature map when the repo has a domain, writes `context.json`, `settings.json` and `.gitignore`, copies the project's `Explore` and `Plan` agents, and validates with `--build` and a `--query` (§6). `/wh:adopt check` only diagnoses. What it does not do: `codegraph init` (the owner's decision), commit, and fattening the feature map (`/wh:feature-docs`). The steps below are the same path, by hand:
 
 1. **Repo map.** Have a `CLAUDE.md` (or `AGENTS.md`) at the root that says where each thing lives and which docs to read. It is the first source of the `profile` skill.
 2. **Common and per-skill profiles.** At the repo root, run `/wh:profile` (all skills) or `/wh:profile implementation` (one only). Review `.claude/profile/_common.md` and `.claude/profile/<skill>.md`, answer the `[inferred]` lines and check that `## Limits` says what no agent touches (production, secrets, the owner's database).
@@ -243,12 +282,12 @@ In a new project, the short path is `/wh:adopt` at the root: it runs the diagnos
 
    ```json
    {
-     "glossario": "docs/GLOSSARY.md",
+     "glossary": "docs/GLOSSARY.md",
      "features": "docs/features",
-     "indice_features": "docs/features/README.md",
+     "feature_index": "docs/features/README.md",
      "codegraph": ".codegraph/codegraph.db",
-     "class_name_globs": [],
-     "idioma": "en"
+     "declarations": [],
+     "language": "en"
    }
    ```
 
@@ -264,7 +303,7 @@ In a new project, the short path is `/wh:adopt` at the root: it runs the diagnos
    }
    ```
 
-   To pin a version, pin the marketplace to a commit: the harness publishes no release tags, so use the full SHA of the commit on `main` that bumped `version` to the release you want, in the field of the `source` your Claude Code version takes a commit in (the Claude Code marketplace reference lists them), or keep a fork at that commit. Without a pin, the project follows `main`.
+   To pin a version, pin the marketplace to a commit: the harness publishes no release tags, so use the commit on `main` that bumped `version` to the release you want, or keep a fork at that commit. The field is `ref` of the marketplace `source` (kind `github` or `git`, e.g. `{ "source": "github", "repo": "Walter-Dalla/wh-harness", "ref": "<sha>" }`): it takes a branch, a tag or the full lowercase SHA of a commit, the SHA from Claude Code 2.1.324 on (Claude Code marketplace reference). Without a pin, the project follows `main`.
 8. **Project agents** (`/wh:adopt agents`). Copy `plugins/wh/skills/adopt/templates/agents/Explore.md` and `Plan.md` to `<repo>/.claude/agents/`. A project agent with the same name as a native one wins (verified with `Explore` on Claude Code 2.1.319: a custom `model: sonnet` copy answered where the native runs on Haiku); a plugin agent gets the `wh:` namespace and does not replace the native, which is why the copy lives in the project. The copies follow the repo's rules the natives never see: CodeGraph navigation and the glossary and feature map read from `.claude/profile/` (the `prompt-graph` hook is `UserPromptSubmit`: it enriches the main session only, never a subagent's prompt), certainty marks (`[code file:line]`, `[doc file]`, `[inferred]`, `[undetermined]`) and the impact radius in `Plan`. `Explore` runs on `haiku`, `Plan` on `fable` with `effort: medium` (same as `impl-enrich`). The template carries no project fact; its `<!-- wh-template: <name> <n> -->` marker is what `check.py` compares (`MISSING`, `OUTDATED`, or `WARN` for an owner's file without a marker, never overwritten). Not overridden: `general-purpose` (the fallback of everything, tools `*`), `claude-code-guide`, `statusline-setup`.
 9. **Validate** before opening a session (see §6). Then commit `.claude/profile/`, `.claude/agents/` and `.claude/settings.json`.
 10. **Open a new session.** Hooks, plugins and agents load at session start.
@@ -282,15 +321,15 @@ The parser works by markdown convention. Off-format lines are ignored without er
 
 | Business | Code | Avoid / note |
 |---|---|---|
-| Counter | `Counter` | "display case" |
-| Table / chair | `Table` / `Chair` | |
-| Customer (anonymous customer) | NPC: `ActiveNpc`, `Npc` | "patron" for the anonymous one |
+| Rack | `Rack` | "shelf" |
+| Drill / saw | `Drill` / `Saw` | |
+| Member (a customer with a card) | account: `Member`, `MemberCard` | "client" for one with a card |
 
 ## Pitfalls
 
 | In the code | Means | Why |
 |---|---|---|
-| `Entrace` | entrance / door | historical typo |
+| `Maintenence` | maintenance job table | historical typo |
 ```
 
 - **Business:** parts split by `/` or `,` become keys. Text in parentheses is a description and does not become a key. Parts shorter than 3 characters are dropped.
@@ -305,26 +344,26 @@ The parser works by markdown convention. Off-format lines are ignored without er
 ```markdown
 | File | Feature | Look here when the task talks about… |
 |---|---|---|
-| [counters.md](counters.md) | Counters (F-04) | counter, portion, `CounterService`, `counter_empty` |
+| [rentals.md](rentals.md) | Rentals (F-04) | rental, pickup, `RentalService`, `rental_late` |
 ```
 
 `docs/features/<feature>.md`:
 
 ```markdown
 ---
-aliases: [Counters, Favorite dishes, F-04]
+aliases: [Rentals, Pickup, F-04]
 ---
 
-# Counters and favorite dishes (F-04)
+# Rentals, pickup and return (F-04)
 
 ## Entry symbols
 
-Backend: `CounterService`, `Counter`, `CounterDto`.
-Client: `KitchenStore`.
+Backend: `RentalService`, `Rental`, `RentalDto`.
+Client: `RentalStore`.
 
 ## Interactions
 
-- **Kitchen** ([kitchen.md](kitchen.md)): …
+- **Inventory** ([inventory.md](inventory.md)): …
 ```
 
 Sections read: `aliases` frontmatter, `# Title`, `## Entry symbols` (only identifiers in backticks) and `## Interactions` (only `[...](x.md)` links). The rest of the body only serves to link glossary terms to the feature.
@@ -333,22 +372,30 @@ Sections read: `aliases` frontmatter, `# Title`, `## Entry symbols` (only identi
 
 | Key | Default | Effect |
 |---|---|---|
-| `glossario` | `docs/GLOSSARIO.md` | glossary file |
+| `glossary` | `docs/GLOSSARY.md` | glossary file; with no key and no file there, `docs/GLOSSARIO.md` is read when it exists |
 | `features` | `docs/features` | features folder |
-| `indice_features` | `docs/features/README.md` | index with keywords |
+| `feature_index` | `docs/features/README.md` | index with keywords |
 | `codegraph` | `.codegraph/codegraph.db` | CodeGraph SQLite (opened read-only) |
-| `class_name_globs` | `[]` | globs (with `**`) of scripts with `class_name X` |
+| `declarations` | `[]` | symbols of files outside the index: a list of `{"glob": "src/**/*.ext", "regex": "^module\\s+(\\w+)"}` (`**` allowed; the regex is multiline and its first group is the symbol name); the first match in the first 4000 characters of each file gives `<path>:1`; an entry that is malformed or has no group is skipped, and `check.py` warns about a regex that does not compile |
 | `max_features` | `3` | features under "Read" |
-| `max_termos` | `4` | terms under "Terms" |
-| `max_simbolos` | `5` | symbols under "Symbols" |
-| `max_interage` | `6` | neighbors under "Interacts with" |
+| `max_terms` | `4` | terms under "Terms" |
+| `max_symbols` | `5` | symbols under "Symbols" |
+| `max_interactions` | `6` | neighbors under "Interacts with" |
 | `min_score` | `1.2` | minimum score for a feature to appear |
 | `min_prompt` | `12` | shorter prompts are ignored |
 | `max_chars` | `900` | cap of the injected text |
-| `idioma` | `pt` | output labels: `pt` or `en` |
-| `secoes` | PT and EN | accepted section names, e.g. `{"simbolos": ["Entry symbols"], "interacoes": ["Interactions"], "armadilhas": ["Pitfalls"]}` |
+| `language` | `en` | `en` or `pt`: output labels, plural rules (§3.4) and the word that joins two business names in one glossary cell; any other value reads as `en` |
+| `sections` | PT and EN | accepted section names, e.g. `{"symbols": ["Entry symbols"], "interactions": ["Interactions"], "pitfalls": ["Pitfalls"]}` |
 
-The key names and the `pt` default are kept for compatibility with projects configured before 0.7.0.
+**Renamed in 0.17.0.** The keys have English names: `glossario` → `glossary`, `indice_features` → `feature_index`, `max_termos` → `max_terms`, `max_simbolos` → `max_symbols`, `max_interage` → `max_interactions`, `idioma` → `language`, `secoes` → `sections`, and inside it `simbolos` → `symbols`, `interacoes` → `interactions`, `armadilhas` → `pitfalls`. The old names are still read (the new one wins when both are present) and `check.py` lists them in a `deprecated keys` warning. What a project may have to change by hand:
+
+- `class_name_globs` is not read any more: write one `declarations` entry per glob, with the regex that finds the name.
+- The default language is now `en`: a Portuguese project that named none sets `"language": "pt"`.
+- The default glossary is now `docs/GLOSSARY.md`; `docs/GLOSSARIO.md` is still read when it is the only one of the two and no key names a glossary.
+- An entry of `check.json` (§5.6) that quotes the detail `docs/GLOSSARIO.md absent` must be rewritten with `docs/GLOSSARY.md`: only the old item names are translated, not the details.
+- The cache moved to `~/.cache/wh-harness/`: the folder of earlier versions under `~/.cache/` is not read and may be deleted.
+- The `Explore` and `Plan` templates changed, so a copy made before is `OUTDATED agents`: `/wh:adopt agents` copies them again.
+- In the lane files of `/wh:implementation`, a file with the `.uid` suffix no longer follows the owner of the file beside it: the lane lists it in its own globs.
 
 ### 5.4 Pending file
 
@@ -401,29 +448,44 @@ service: —
 health: —
 ```
 
+### 5.6 `check.json`, the accepted list
+
+`.claude/profile/check.json` holds the diagnosis lines the owner decided to live with, so `/wh:adopt check` stops counting them:
+
+```json
+{"accepted": ["context.json", "profile implementation: sections —"]}
+```
+
+- An entry is an item name, `"context.json"`, which accepts every `WARN` and `MISSING` line of that item; or `<item>: <start of the detail>`, `"profile implementation: sections —"`, which accepts only the lines of that item whose detail starts with that text.
+- A matching line prints as `ACCEPTED`: it is not counted in `MISSING` or `WARN` and never makes the check exit 1. The text summary adds `, <d> ACCEPTED` only when there is at least one.
+- `OUTDATED` is never accepted (an old plugin or agent copy is fixed, not lived with), nor is `OK`.
+- An entry that matches no `WARN` or `MISSING` line (a typo, an item that was fixed, or one that only has `OUTDATED` or `OK` lines) gives `WARN check.json: accepted entry matches no line: <entry>`; a file that is not an object with a list under `"accepted"` gives `WARN check.json` and accepts nothing.
+
+This repo's own file accepts `context.json` (the `prompt-graph` hook is off here) and `settings.json` (the plugin is not declared in its own repository).
+
 ---
 
 ## 6. Validation and debugging
 
 ```bash
-H=~/walter-harness/plugins/wh/scripts/prompt_graph.py   # in the harness clone
+H="<harness clone>/plugins/wh/scripts/prompt_graph.py"
 
 # The harness's own tests (stdlib, no dependencies): hook, scope.sh, preflight.sh, check.py, the implementation and cleanup scripts, section references and the page driver (skipped without Node 22 and a Chromium)
-python3 -m unittest discover -s ~/walter-harness/tests
+python3 -m unittest discover -s "<harness clone>/tests"
 
 # Manifests (CI runs both; no login needed)
-claude plugin validate ~/walter-harness/plugins/wh --strict
-claude plugin validate ~/walter-harness --strict
+claude plugin validate "<harness clone>/plugins/wh" --strict
+claude plugin validate "<harness clone>" --strict
 
 # Rebuilds and shows the graph size
 python3 -I $H --build --root .
 # graph: 1059 keys, 29 features, 240 terms, 334 symbols
 
 # Simulates a prompt; --explain shows the matched keys and the ranking on stderr
-python3 -I $H --query "the counter does not receive portions" --root . --explain
+python3 -I $H --query "the rental does not free the rack" --root . --explain
 
 # Simulates the real hook event
-echo '{"prompt":"the counter does not receive portions","cwd":"'$PWD'"}' | python3 -I $H
+echo '{"prompt":"the rental does not free the rack","cwd":"'$PWD'"}' | python3 -I $H
 ```
 
 | Symptom | Probable cause | What to do |
@@ -431,10 +493,10 @@ echo '{"prompt":"the counter does not receive portions","cwd":"'$PWD'"}' | pytho
 | Nothing injected on any prompt | no `context.json`, plugin disabled or old session | `claude plugin list`; open a new session |
 | The right feature does not appear | prompt word absent from the keywords | `--explain`; add the word to the index or to the feature's `aliases` |
 | Many tied features | generic word on many rows | remove the word from the index or raise `min_score` |
-| Symbol without `file:line` | outside CodeGraph | `codegraph sync .` or `class_name_globs` |
+| Symbol without `file:line` | outside CodeGraph | `codegraph sync .` or `declarations` (§5.3) |
 | Symbol points at the wrong place | repeated name in the index | use the more specific name in `## Entry symbols` |
 | False "Avoid" warning | quoted word is also a used term | the filter already covers proper terms; otherwise remove the quotes |
-| Stale graph | should not happen (signature by mtime) | `--build`, or delete `~/.cache/walter-harness/*.json` |
+| Stale graph | should not happen (signature by mtime) | `--build`, or delete `~/.cache/wh-harness/*.json` |
 
 **`/wh:implementation` in headless mode** (`claude -p "/wh:implementation …" --output-format stream-json`): the session has no `AskUserQuestion`, so the orchestrator adopts the recommended option of each question and lists the "Decisions taken without the owner" in the report. The stream carries more than one `result` object (the orchestrator ends its turn while the subagents run in the background and is resumed on each notification): the task result is the **last** `result`.
 
@@ -458,11 +520,13 @@ To turn off in one session only: `WH_PROMPT_GRAPH=0 claude`. To turn off in the 
 3. In the skill body, cite `profile § <Section>`, never a command. Handle `PROFILE_MISSING` by calling `Skill(wh:profile, "<name>")`. Plugin files: `${CLAUDE_PLUGIN_ROOT}/skills/<name>/…`.
 4. Bump `version` in `plugins/wh/.claude-plugin/plugin.json` (no release tag is created: a project pins by commit, §4 step 7).
 
-**New generic hook:** a script in `plugins/wh/scripts/` and an entry in `plugins/wh/hooks/hooks.json` using `${CLAUDE_PLUGIN_ROOT}`. Whatever depends on the project comes from a file in `.claude/profile/`; without that file, the hook exits silently. A hook never blocks on its own error: exceptions go to stderr and the call proceeds (the secrets guard denies only on a finding, §3.6). Test in `tests/` against `examples/demo/`.
+**New generic hook:** a script in `plugins/wh/scripts/` and an entry in `plugins/wh/hooks/hooks.json` using `${CLAUDE_PLUGIN_ROOT}`. Whatever depends on the project comes from a file in `.claude/profile/`; without that file, the hook exits silently. A hook never blocks on its own error: exceptions go to stderr and the call proceeds (the secrets guard denies only on a finding, §3.6, and the CodeGraph guard only on a read of indexed code with no recent query, §3.7). Test in `tests/` against `examples/demo/`.
 
 **New shell script:** `bash -n` and `shellcheck -S warning` run in CI; a test in its own module `tests/test_<script>.py`, importing the helpers of `tests/test_scripts.py`, builds a temporary repo and exercises the script.
 
 **What is a script and what is the model.** Everything deterministic that an agent used to do in Bash turns is a script in `skills/implementation/scripts/`, `skills/adopt/scripts/` or `skills/cleanup/scripts/`: environment checks and folders (`impl_env.sh`), board lines with a timestamp (`board.sh`), running Acceptance commands (`acceptance.py`), scope and preflight, merges (`merge_lane.sh`), worktree cleanup (`cleanup_worktrees.sh`), intake mode, slug and next pending id (`intake.sh`), the marker, cleanup and freshness of a consolidated plan (`plan_state.sh`), disjoint files between the lanes of a wave (`plan_lint.sh`), the timestamped path of a retro (`skills/retro/scripts/retro_path.sh`), consultation files (`agent_chat.sh`), adoption diagnosis and cited-path check (`check.py`), the pull before the intake (`impl_env.sh --pull-only`), agent prompts and the QA diff (`lane_prompt.sh`), the `WAVE` attachment and whether the enricher is needed (`wave_prep.sh`), the profile's build, suite and typecheck (`profile_run.sh`), the report skeleton (`report_skeleton.py`), declared new names for QA gate 3 (`new_names.py`), the cleanup inventory (`cleanup_inventory.py`), tokens per agent and, for the orchestrator, per phase (`agent_cost.py`), the worktree, gate and PR of the light route (`skills/quick/scripts/quick.sh`), and driving a page in a headless browser (`skills/qa-visual/scripts/cdp.mjs`). A fact a later script needs is read from disk, not retyped by the orchestrator: `impl_env.sh` leaves its fact sheet in `.impl/<slug>/env` and `lane_prompt.sh` takes the main branch and the remote from it. The model keeps analysis, plan, QA gates, retros, conflict resolution and owner decisions. A new step that is pure git, filesystem or parsing goes to a script first, with a test, and the skill cites the script; the orchestrator pays most of the bill, so its Bash turns are the first to move.
+
+**Another file extension for the new-names list:** `new_names.py` reads the general declarations (`def`, `class`, `const`, `X =`…) in every file, and a member declared only by its type through `TYPED_MEMBERS`, a table from extension to regexes whose first group is the name: add a row for the extension, with a test in `tests/test_new_names.py`.
 
 **New agent:** `plugins/wh/agents/<name>.md`; the caller uses `subagent_type: "wh:<name>"` and passes `PLUGIN_ROOT` in the prompt.
 
@@ -470,9 +534,8 @@ To turn off in one session only: `WH_PROMPT_GRAPH=0 claude`. To turn off in the 
 
 ## 8. Known limits
 
-- **Lexical, not semantic matching.** "Angry patron" matches "patron", but a paraphrase with no word from the glossary or the index matches nothing. Quality depends on the index keywords.
-- **Simplified plural stem.** Irregular forms (`pães`, `colheres`) may not match the singular.
-- **A term with a very common name** (e.g. "café", "nível") matches often. Its weight is already split among the features it points at, but it still appears under "Terms".
+- **Lexical, not semantic matching.** "Angry member" matches "member", but a paraphrase with no word from the glossary or the index matches nothing. Quality depends on the index keywords.
+- **A term with a very common name** (e.g. "tool", "return") matches often. Its weight is already split among the features it points at, but it still appears under "Terms".
 - **Only names resolve.** CodeGraph links a name to `file:line`; the resolution does not follow calls. Code navigation remains `codegraph explore`.
 - **The hook does not see a skill invoked by another skill**, only the text the user sent.
 - **An agent worktree with no change is removed when the agent ends** (behavior of `isolation: "worktree"`): that is why QA output, retro and checkpoint go to an absolute path in `<root>/.impl/<slug>/`, and the code QA runs in the clone, without a worktree.
@@ -480,16 +543,18 @@ To turn off in one session only: `WH_PROMPT_GRAPH=0 claude`. To turn off in the 
 - **A subagent's `Write` of a `.md` is refused in the clone too** ("Subagents should return findings as text, not write report files"; `ANALYSIS.md` and the code QA output in 7 runs of 2026-11, `PLAN.md` and lane files only sometimes): since 0.12.0 the enricher and the code QA write every `.impl/<slug>/*.md` through the same Bash heredoc from the first try (`ENVIRONMENT.md` § Files outside the worktree); a refused `Write` cost the whole file twice.
 - **A hook that rewrites Bash after the permission review** (RTK: `cat` → `rtk read`) makes auto mode hand the call back unreviewed; `ENVIRONMENT.md` § Tools tells the agents to type the `rtk` form themselves. The cause is the order of hook and review in Claude Code, outside the plugin.
 - **`impl/<slug>` left by an earlier run.** Until 0.11.0 `impl_env.sh` reused any existing `impl/<slug>` as it stood (a 2026-11-12 run committed and pushed 21 commits behind the main branch). Since 0.12.0 it compares the branch with the main branch: nothing ahead = brought to it (`REUSED=fast-forwarded`); ahead and behind with no worktree = `ENV FAILED`, because a landed squash merge and a run to resume look the same to git; the facts `REUSED`, `AHEAD` and `BEHIND` say what happened.
-- **A base branch other than the main one** (the owner's feature branch, stacked work) is the `--main` of `impl_env.sh`: the clone must be on it, clean, and the branch on the remote; `ENV FAILED: clone is on '<branch>'` names the option. Every later script takes it from `.impl/<slug>/env` or from the orchestrator's `<main>`; the PR goes against it. Merging open `impl/*` branches into that base first is still done by hand.
+- **A base branch other than the main one** (the owner's feature branch, stacked work) is the `--main` of `impl_env.sh`: the clone must be on it, clean, and the branch on the remote; `ENV FAILED: clone is on '<branch>'` names the option. Every later script takes it from `.impl/<slug>/env` or from the orchestrator's `<main>`; the PR goes against it. Merging open `impl/*` branches into that base first is still done by hand. Phase 1 asks for it: each `OPEN_PR=<number> <branch>` line of `impl_env.sh` (an open `impl/*` pull request other than this run's and other than the base's own) makes the orchestrator ask the owner, before the enricher starts, whether the run's base is `<main>` or that branch; with no owner it is `<main>` and the line goes to the report's Open items.
+- **Agent ids live on the board.** At each dispatch the orchestrator writes an `AGENT` line (`<role> <agent id>`: structurer, enricher, each lane, each QA): after a compaction it reads the ids there instead of guessing, and after a restart the lines are the history of who ran.
 - **Lane continuation by a new agent** needs the branch name free: the old worktree holds it, so the orchestrator saves what is left in it, removes it and deletes the local branch before dispatching (`LANES.md` §3, step 9).
-- **A critical or high finding fixed after the phase 4 retest** does not go unchecked: either a short retest of the id only, or the id goes in the `Verify:` field of the final QA prompt, which `impl-qa` checks against the original finding in `qa/<lane|code>.md`.
-- **Visual QA screenshots** are born in the final QA's worktree, which disappears with the agent: it copies them to `.impl/<slug>/qa/visual/`, and the orchestrator moves the ones that prove an open bug next to the report.
+- **A critical or high finding fixed after the phase 4 retest** does not go unchecked: either a short retest of the id only, or the id goes in the `Verify:` field of the final QA prompt, which `impl-qa` checks against the original finding in `qa/<lane|code>.md`. A retest writes its own files (`qa/<lane>-retest.md`, `retros/qa-<lane>-retest.md`) and a later one takes the next free suffix (`-retest-2`, `-retest-3`), so no QA output overwrites another.
+- **Reds already at the base** do not stop a run: phase 2 runs the typecheck and the suite once at the base, and an end of wave writes a red that stays at the tip; each goes to `.impl/<slug>/known-red.md`, one line per red, handed to the lanes and the QAs as `Known red:` (reported, never bisected); a run from a consolidated plan measures the base again. At the final QA a red listed there goes to the report's Open items instead of blocking.
+- **Visual QA screenshots** are born in the final QA's worktree, which disappears with the agent: it copies them to `.impl/<slug>/qa/visual/`, and the orchestrator moves the ones that prove an open bug next to the report. A final QA whose visual or e2e QA did not run, or ran in part, ends `PARTIAL`, not done: the orchestrator runs the scenarios left out, or dispatches the QA again for them, before the PR.
 - **Other Claude Code dependencies in use:** a subagent calls `Skill` (`wh:retro`, `wh:qa-visual`); `disable-model-invocation` hides `deploy`, `quick`, `pending`, `plan` and `secrets-audit` from the model (only the owner's command runs them; no skill calls them). Since 0.13.0 `implementation` is no longer hidden: its description tells the main session to call it when the owner asks to implement or execute a task, a pending file, a retro or a plan in words, so the command need not be typed (the `/wh:quick` offer of phase 1 and the owner questions of phase 2 still come first; `ENVIRONMENT.md` forbids the call to subagents); project hooks run in subagents and worktrees (seen in 2.1.312).
 - **Project agents load at session start.** The `Explore.md` and `Plan.md` copied by `/wh:adopt agents` only take effect in the next session. Still to verify (2026-11-09): that `.claude/agents/Plan.md` wins over the native `Plan` as `Explore` does; that an MCP tool listed in `tools` (`mcp__codegraph__codegraph_explore`) reaches the subagent (the template falls back to the `codegraph explore -p .` CLI); that `effort` in an agent's frontmatter is honored.
 - **Integration only in its own worktree.** Since 0.7.2 the orchestrator never switches the clone's checkout: `impl/<slug>` lives in `.claude/worktrees/impl-<slug>` and `merge_lane.sh` refuses to merge anywhere else; it also reports `MAIN MOVED` when the main branch advanced on the remote, which phase 5 merges before the final QA (a 2026-11-09 run merged on the local main and only saw two landed PRs at a late `git fetch`).
 - **PR only with GitHub.** Without an authenticated `gh` or with a remote that is not GitHub, `/wh:implementation` enters no-PR mode in phase 1: it delivers the branch on the remote and the merge command.
-- **`.impl/<slug>/` disappears at cleanup.** The trail is the report, which since 0.8.0 lists every consultation (`agent_chat/`) and points open items at pending files; since 0.11.0 each retro also stays in `<root>/retro/`. To debug the harness itself, copy the folder before phase 6 (e.g. a project `PostToolUse` hook that mirrors it, as in the test drive).
-- **The plural stem is PT-BR.** In English (`idioma: en`) it cuts the final `s` of any word (`status` → `statu`, `process` → `proces`); since prompt and keys go through the same stem, matching works, but irregular English plurals do not match.
+- **`.impl/<slug>/` disappears at cleanup.** The trail is the report, which since 0.8.0 lists every consultation (`agent_chat/`) and points open items at pending files; since 0.11.0 each retro also stays in `<root>/retro/`. An open pending file that cites a file of the folder would point at nothing: the `CITED BY PENDING` block of `cleanup_inventory.py` lists them, and the cited passage is copied into the pending file before the folder goes. The close also runs `check.py` on the integration worktree: since 0.16.0 each `MISSING` and `OUTDATED` line goes to the report's Open items, and the diagnosis never blocks the close. To debug the harness itself, copy the folder before phase 6 (e.g. a project `PostToolUse` hook that mirrors it, as in the test drive).
+- **The plural stem is a few suffix rules per language** (§3.4). Every language cuts a final `s` (not `ss`, and only in a word of 4 letters or more); `pt` tries five suffixes first (`-ões` and `-ães` → `-ão`, `-ais` → `-al`, `-eis` → `-el`, `-ns` → `-m`) and `en` has none. The cut also shortens a singular (`status` → `statu`); since prompt and keys go through the same stem, matching works, but a plural that changes more than that `s` (`box` and `boxes`, `person` and `people`) still does not match.
 - **Undocumented Claude Code dependencies (to verify on each version):** `preflight.sh` expects the `worktree-agent-*` branch that `isolation: "worktree"` creates (`WH_AGENT_BRANCH_PREFIX` changes the prefix); the orchestrator expects the worktree path in the `Agent` result (fallback: `git worktree list --porcelain`); the answer to a `SendMessage` reaches the agent on its next tool call; a `SendMessage` to an agent that already finished resumes it with its context (that is how the enricher and the QA fixes work); agent worktrees are born in `<repo>/.claude/worktrees/` (phase 1 puts them in the exclude).
 - **Compaction and `SKILL.md` size.** After a context compaction Claude Code re-attaches only the first 5,000 tokens of each invoked skill (docs, 2026-11): the implementation `SKILL.md` is 20,846 bytes at 0.15.0 (about 5.8k tokens), so its tail (phase 6) may not come back; the skill tells the orchestrator to reread the section of its phase, and the intake of phase 1, phase 6 and the consultation protocol live in `INTAKE.md`, `CLOSE.md` and `CONSULT.md`, read when needed; the enricher's risk list lives in `RISKS.md`, read the same way. `tests/test_refs.py` caps the sizes (orchestrator 22 KB, other skills 10 KB, agents 16 KB).
 - **Small tasks write one retro.** Since 0.10.0 a small task has only the orchestrator's retro (the final QA goes with `--retro no`, the enricher gets no `Stage: retro`); a high retro candidate the repo applies becomes a pending file at close, so it is not lost in a report.
@@ -502,3 +567,7 @@ To turn off in one session only: `WH_PROMPT_GRAPH=0 claude`. To turn off in the 
 - **The orchestrator's phase table of `agent_cost.py` is read from tool calls.** A session resumed into a new transcript file has no run start, so no second table. On a large task phases 3 and 4 alternate by the last marker seen: those two rows are an estimate, their sum is not.
 - **`intake.sh --next` across branches:** ids come from the folder and the git history the clone knows; two branches never fetched can still take the same id.
 - **`_common.md` gained `## Secrets` in 0.15.0.** A profile written before it is `MISSING` in `check.py` (and `/wh:adopt check` exits 1) until `/wh:profile` adds the section: where the development secrets live and which tracked files hold placeholders only.
+- **The `links` check of `check.py` reads cited paths by shape.** A known extension is one that a file of the repository (`git ls-files`, or a walk of the folder where git cannot answer) or of the plugin has; there is no fixed list, so a bare file name with an extension neither has is not checked. A word with a slash and no known extension counts as a path only when its first segment exists at the root, so an absent `newdir/thing` whose first folder does not exist is not reported; a word with an unbalanced parenthesis is skipped, not reported either.
+- **The ignore check trusts a source named `.gitignore`.** A relative `core.excludesFile` whose file is named `.gitignore` is taken for a file of the repository, so the line does not say the rule holds in this clone only.
+- **`cleanup_worktrees.sh` removes a forgotten worktree.** A worktree that is not the run's is removed (`git worktree remove`, no force; the branch stays) when it is clean, unlocked, on a branch other than `impl/*`, `worktree-agent-*` and `quick/*`, and its HEAD is merged into `<main>` off the first-parent line (`REMOVED: <worktree> (<branch>) · clean, merged into <main>`); any other is `KEPT`, with what it holds (local changes, commits on no remote, pushed and not merged, or gitignored files: ` · ignored files`, since removing the worktree would delete them). What remains at risk: a worktree someone opened on a branch already merged by a merge commit, with nothing uncommitted and no gitignored file, is removed by the next cleanup (its commits are in `<main>` and the branch stays; `git worktree lock` keeps it). A repository that lands branches by squash or rebase never has one removed.
+- **The `plugin` line of `check.py` compares against a local copy.** It reads this machine's marketplace record (`known_marketplaces.json` under `CLAUDE_CODE_PLUGIN_CACHE_DIR`, else under the user's Claude plugins folder) and compares the version of the plugin running the check with the one in that marketplace: older = `OUTDATED plugin` with `claude plugin update wh@wh-harness`; no record = no line. For a GitHub or git marketplace the record is a local copy, only as fresh as its last refresh: the line carries the copy's date, a copy older than 30 days is a `WARN` with `claude plugin marketplace update wh-harness` (given next to an `OUTDATED plugin` line too), and a record with no `lastUpdated` gives `OK` with the bare version, so a release pushed since the last refresh is not seen. A project whose `settings.json` declares another source kind than this machine reads gets `WARN marketplace`. With a marketplace added from a directory, current Claude Code reads the plugin in place, so there the two versions are the same file and the line is always `OK`.

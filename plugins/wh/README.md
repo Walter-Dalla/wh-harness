@@ -1,6 +1,6 @@
 # wh
 
-A generic implementation harness for Claude Code. The plugin holds the procedures (skills, subagents, two hooks); each project holds only its facts (commands, ports, docs, limits, glossary) in `.claude/profile/`. A skill never names a project command: it cites a section of the project's profile.
+A generic implementation harness for Claude Code. The plugin holds the procedures (skills, subagents, three hooks); each project holds only its facts (commands, ports, docs, limits, glossary) in `.claude/profile/`. A skill never names a project command: it cites a section of the project's profile.
 
 ## Install
 
@@ -33,6 +33,8 @@ Subagents: `wh:impl-structure`, `wh:impl-enrich`, `wh:impl-dev`, `wh:impl-qa`, s
 `prompt-graph` (`UserPromptSubmit`): matches the prompt against the project's glossary, feature map and CodeGraph index and adds pointers to the context. Deterministic, no LLM, no network. It runs only in a project that has `.claude/profile/context.json`, and `WH_PROMPT_GRAPH=0` turns it off for a session. Requires `python3`.
 
 The secrets guard (`PreToolUse` on `Bash`, `Write`, `Edit` and `Read`): this hook can deny a tool call. It scans a `git commit` or `git push` with gitleaks when gitleaks is installed (absent: one warning line, the call passes), refuses `--no-verify`, refuses a literal credential written to a file git would track, and refuses the read of a `.env` file. It denies only on a finding, never on its own error. It runs only in a project that has `.claude/profile/`; `WH_SECRETS_GUARD=0` turns it off for a session and `WH_ENV_READ=1` allows the `.env` read.
+
+The CodeGraph guard (`codegraph_guard.py`, `PreToolUse` on `Read`, `Grep` and `Bash`): this hook can deny a tool call. It refuses a read of a file the CodeGraph index lists until the agent has queried the index (the `codegraph_explore` tool or `codegraph explore`); reads then pass for ten minutes (`WH_CODEGRAPH_WINDOW=<seconds>` changes it). It never denies on its own error. It runs only in a project that has `.claude/profile/` and a `.codegraph/` index; `WH_CODEGRAPH_GUARD=0` turns it off for a session.
 
 ## Requirements
 
