@@ -10,7 +10,8 @@
 # `git worktree prune` at the end.
 # A worktree that is not the run's is removed (`git worktree remove`, no --force; its branch stays) when it is clean
 # and merged: it has a branch, not `impl/*`, `worktree-agent-*` or `quick/*` (a flow's, with its own cleanup); it is
-# not locked; `git status --porcelain --ignored` is empty (no gitignored file either: remove would delete it); its HEAD is an ancestor of <main> and not a commit of
+# not locked; `git status --porcelain --ignored` is empty (no gitignored file either: remove would delete it); its
+# HEAD is an ancestor of <main> and not a commit of
 # `git rev-list --first-parent <main>` (a branch created from <main> with no commit of its own, or fast-forwarded,
 # stays). Line: `REMOVED: <wt> (<branch>) · clean, merged into <main>` (--dry-run: `WOULD REMOVE: …`), counted in
 # `CLEANUP OK`. Every other one is `KEPT: <wt> (<branch or detached>)`, followed by the first that applies:

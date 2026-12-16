@@ -1058,7 +1058,7 @@ class ScriptsTest(unittest.TestCase):
         git(self.repo, 'merge', '-q', '--no-ff', 'ignored', '-m', 'merge ignored')
         with open(os.path.join(ignored, '.env'), 'w') as fh:
             fh.write('SECRET=local\n')
-        remote =os.path.join(self.tmp, 'remote.git')  # pushed and not merged: kept
+        remote = os.path.join(self.tmp, 'remote.git')  # pushed and not merged: kept
         git(self.tmp, 'init', '-q', '--bare', remote)
         git(self.repo, 'remote', 'add', 'origin', remote)
         pushed = worktree('pushed')
