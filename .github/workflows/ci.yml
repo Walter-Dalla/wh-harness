@@ -30,6 +30,19 @@ jobs:
           python -m json.tool .claude-plugin/marketplace.json > /dev/null
           python -m json.tool plugins/wh/.claude-plugin/plugin.json > /dev/null
           python -m json.tool plugins/wh/hooks/hooks.json > /dev/null
+      - name: Workflow files parse as YAML
+        # A syntax error only, not a wrong key. Pinned as the Claude Code CLI of the next step is.
+        run: |
+          pip install pyyaml==6.0.3
+          python - <<'EOF'
+          import glob, sys, yaml
+          for f in sorted(glob.glob('.github/workflows/*.yml') + glob.glob('.github/workflows/*.yaml')):
+              try:
+                  with open(f, encoding='utf-8') as fh:
+                      yaml.safe_load(fh)
+              except yaml.YAMLError as e:
+                  sys.exit('%s does not parse: %s' % (f, e))
+          EOF
       - name: Plugin and marketplace pass claude plugin validate
         run: |
           npm install -g @anthropic-ai/claude-code@${CLAUDE_CODE_VERSION}
