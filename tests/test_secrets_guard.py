@@ -413,6 +413,21 @@ class GuardBashTest(GuardCase):
                 self.assertPass(self.bash(command))
         self.assertEqual(self.calls(), [])
 
+    def test_double_paren_substitution_is_read_again(self):
+        """When `$((` is no arithmetic, bash runs it as a command substitution holding a subshell."""
+        for command in ('echo "$((cd /tmp) ; git commit --no-verify -m x)"',
+                        'echo $((cd /tmp) ; git commit --no-verify -m x)',
+                        'echo "$(echo "$((cd /tmp) ; git commit --no-verify -m x)")"'):
+            with self.subTest(command=command):
+                self.assertIn('--no-verify skips the checks', self.reason(self.bash(command)))
+        for command in ('echo "$((1 + 2))"', 'echo "$(( (1 + 2) * 3 ))"', 'echo $((1<<2))',
+                        'echo $((1<<2)) && echo "$(echo ok)"'):
+            with self.subTest(command=command):
+                self.assertPass(self.bash(command))
+        self.assertEqual(self.calls(), [])
+        self.assertPass(self.bash('echo $((1<<2)) && git commit -m x'))
+        self.assertEqual(len(self.calls()), 1)
+
     def test_corpus_verdicts(self):
         """Every command of tests/guard_corpus.json keeps its verdict: `deny` (the deny output), `scan` (no deny, the
         fake gitleaks ran) or `pass` (no output, no gitleaks run). A change to the Bash reader runs them all."""

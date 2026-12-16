@@ -26,5 +26,9 @@
   {"command": "echo \"$(echo a#b)\"", "verdict": "pass", "why": "item 8 control: a # inside a word is no comment"},
   {"command": "echo \"$(echo caser) git commit --no-verify -m x\"", "verdict": "pass", "why": "item 8 control: caser is no case, its ) closes the substitution"},
   {"command": "echo \"$(echo in-case) git commit --no-verify -m x\"", "verdict": "pass", "why": "item 8 control: in-case is no case"},
-  {"command": "echo \"$(echo esac) git commit --no-verify -m x\"", "verdict": "pass", "why": "item 8 control: an esac with no case changes nothing"}
+  {"command": "echo \"$(echo esac) git commit --no-verify -m x\"", "verdict": "pass", "why": "item 8 control: an esac with no case changes nothing"},
+  {"command": "echo \"$((cd /tmp) ; git commit --no-verify -m x)\"", "verdict": "deny", "why": "item 9 and QA-final-05: $(( that is no arithmetic is a substitution holding a subshell"},
+  {"command": "echo $((cd /tmp) ; git commit --no-verify -m x)", "verdict": "deny", "why": "item 9: the same unquoted"},
+  {"command": "echo \"$(echo \"$((cd /tmp) ; git commit --no-verify -m x)\")\"", "verdict": "deny", "why": "item 9: the same nested in an outer $( )"},
+  {"command": "echo $((1<<2))", "verdict": "pass", "why": "item 9 control: a shift in an arithmetic read again opens no heredoc"}
 ]

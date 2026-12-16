@@ -13,9 +13,10 @@ Reads the event (`tool_name`, `tool_input`, `cwd`) from stdin. A deny is one JSO
   reserved words `if`, `then`, `elif`, `else`, `do`, `while`, `until`, `!` and `{`, and `function` with its name; a
   `cd` earlier in the text is not followed (the repository stays the cwd); `bash -c`, `sh -c` and `eval` are read
   again on their inner text (the `bash` options that take an argument, `--rcfile`, `--init-file`, `-o`, `-O`, are
-  stepped over before `-c`), as are the command substitutions the shell would run (backquotes and `$( … )`, unquoted
-  or double-quoted, and the process substitutions `<( … )` and `>( … )`; never inside single quotes, a comment or a
-  heredoc with a quoted delimiter; a `)` inside quotes or a heredoc body does not close one), at most 3 levels deep.
+  stepped over before `-c`), as are the command substitutions the shell would run (backquotes, `$( … )` and
+  `$(( … ))`, unquoted or double-quoted, and the process substitutions `<( … )` and `>( … )`; never inside single
+  quotes, a comment or a heredoc with a quoted delimiter; a `)` inside quotes, a heredoc body, a comment or a `case`
+  pattern does not close one), at most 3 levels deep.
   A text the parser cannot read (an empty word list for a non-empty text, or the depth limit) that holds `git` and
   later `commit` or `push` as whole words is scanned anyway in the event's `cwd` (a push: `HEAD --not --remotes`,
   every remote). `--no-verify` and its abbreviations from `--no-v` on (and `-n` on `commit`, also inside a cluster
@@ -357,8 +358,8 @@ def _closing(text, j, arithmetic=False):
 
 
 def _substitutions(text):
-    """The command substitutions the shell would run in `text`: the text between backquotes and inside `$( … )`,
-    unquoted or inside double quotes, and inside an unquoted `<( … )` or `>( … )`. Single quotes, a comment and the
+    """The command substitutions the shell would run in `text`: the text between backquotes and inside `$( … )` or
+    `$(( … ))`, unquoted or inside double quotes, and inside an unquoted `<( … )` or `>( … )`. Single quotes, a comment and the
     body of a heredoc with a quoted delimiter are literal text: never read again (a commit message may quote a git
     command)."""
     out, i, n, double = [], 0, len(text), False
@@ -376,9 +377,10 @@ def _substitutions(text):
             end = text.find('`', i + 1)
             out.append(text[i + 1:] if end < 0 else text[i + 1:end])
             i = n if end < 0 else end + 1
-        elif (text.startswith('$(', i) and not text.startswith('$((', i)) or (
-                not double and c in '<>' and text.startswith('(', i + 1)):  # `<( … )`, `>( … )`
-            j, closed = _closing(text, i + 2)
+        elif text.startswith('$(', i) or (not double and c in '<>' and text.startswith('(', i + 1)):
+            # `$( … )`, `$(( … ))` (bash runs it as a command substitution when it is no arithmetic: the body is read
+            # again either way, an arithmetic holds no call), `<( … )`, `>( … )`
+            j, closed = _closing(text, i + 2, text.startswith('$((', i))
             out.append(text[i + 2:j - 1 if closed else j])
             i = j
         elif not double and c == '#' and (i == 0 or text[i - 1] in ' \t\n;&|()'):
