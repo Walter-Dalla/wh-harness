@@ -1021,6 +1021,76 @@ class ScriptsTest(unittest.TestCase):
         self.assertEqual(code, 0, out)
         self.assertEqual([l for l in out.splitlines() if l.startswith('OPEN_PR=')], ['OPEN_PR=9 impl/other'])
 
+    def test_cleanup_worktrees_says_what_a_kept_worktree_holds_and_removes_a_merged_one(self):
+        def worktree(name, start='main'):
+            path = os.path.join(self.tmp, name)
+            git(self.repo, 'worktree', 'add', '-q', '-b', name, path, start)
+            return path
+
+        def commit_in(path, name):
+            with open(os.path.join(path, name + '.txt'), 'w') as fh:
+                fh.write(name)
+            git(path, 'add', '-A')
+            git(path, 'commit', '-q', '-m', name)
+
+        merged = worktree('merged')  # side branch merged with --no-ff: removed
+        commit_in(merged, 'merged')
+        git(self.repo, 'merge', '-q', '--no-ff', 'merged', '-m', 'merge merged')
+        locked = worktree('locked')  # the same, locked: kept
+        commit_in(locked, 'locked')
+        git(self.repo, 'merge', '-q', '--no-ff', 'locked', '-m', 'merge locked')
+        git(self.repo, 'worktree', 'lock', locked)
+        fresh = worktree('fresh')  # created from main with no commit, main moves on: kept
+        ff = worktree('ff')  # merged by fast-forward: on the first-parent line, kept
+        commit_in(ff, 'ff')
+        git(self.repo, 'merge', '-q', '--ff-only', 'ff')
+        local = worktree('local')  # a commit of its own, nowhere else: kept
+        commit_in(local, 'local')
+        untracked = worktree('untracked')  # merged, with an untracked file: kept
+        commit_in(untracked, 'untracked')
+        git(self.repo, 'merge', '-q', '--no-ff', 'untracked', '-m', 'merge untracked')
+        with open(os.path.join(untracked, 'new.txt'), 'w') as fh:
+            fh.write('x')
+        remote = os.path.join(self.tmp, 'remote.git')  # pushed and not merged: kept
+        git(self.tmp, 'init', '-q', '--bare', remote)
+        git(self.repo, 'remote', 'add', 'origin', remote)
+        pushed = worktree('pushed')
+        commit_in(pushed, 'pushed')
+        git(self.repo, 'push', '-q', 'origin', 'pushed')
+        detached = os.path.join(self.tmp, 'detached')
+        git(self.repo, 'worktree', 'add', '-q', '--detach', detached, 'merged')
+        commit_in(self.repo, 'main-moves')  # main moves on past fresh
+
+        kept = ['KEPT: %s (locked)' % locked,
+                'KEPT: %s (fresh)' % fresh,
+                'KEPT: %s (ff)' % ff,
+                'KEPT: %s (local) · 1 commit(s) in neither main nor a remote' % local,
+                'KEPT: %s (untracked) · local changes' % untracked,
+                'KEPT: %s (pushed) · pushed, not merged into main' % pushed,
+                'KEPT: %s (detached)' % detached]
+        code, out = run(CLEANUP, self.tmp, self.repo, 'demo', '--dry-run')
+        self.assertEqual(code, 0, out)
+        lines = out.splitlines()
+        self.assertIn('WOULD REMOVE: %s (merged) · clean, merged into main' % merged, lines)
+        for line in kept:
+            self.assertIn(line, lines)
+        self.assertEqual(lines[-1], 'CLEANUP OK: 0 worktree(s) removed')
+        self.assertTrue(os.path.isdir(merged))
+
+        code, out = run(CLEANUP, self.tmp, self.repo, 'demo')
+        self.assertEqual(code, 0, out)
+        lines = out.splitlines()
+        self.assertIn('REMOVED: %s (merged) · clean, merged into main' % merged, lines)
+        for line in kept:
+            self.assertIn(line, lines)
+        self.assertEqual(lines[-1], 'CLEANUP OK: 1 worktree(s) removed')
+        self.assertFalse(os.path.exists(merged))
+        self.assertEqual(git(self.repo, 'branch', '--list', 'merged'), 'merged')  # the branch stays
+        for path in (locked, fresh, ff, local, untracked, pushed, detached):
+            self.assertTrue(os.path.isdir(path), path)
+        porcelain = git(self.repo, 'worktree', 'list', '--porcelain').splitlines()
+        self.assertTrue([l for l in porcelain if l == 'locked' or l.startswith('locked ')], porcelain)  # never unlocked
+
 
 if __name__ == '__main__':
     unittest.main()
