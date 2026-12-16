@@ -22,7 +22,7 @@ Agent and integration worktrees have no `.codegraph/` (gitignored): query the cl
 `README.md` — short overview [CLAUDE.md]
 `pending/` — owner's open items, one file per item, gitignored (format: `plugins/wh/skills/implementation/PENDING.md`) [owner]
 `retro/` — retros saved by `/wh:retro`, one timestamped file each, gitignored [owner]
-`docs/testes/` — test-drive reports [owner]
+`docs/test-drives/` — test-drive reports [owner]
 
 ## Secrets
 — (the repository has no development secret: no service, no `.env`; tests build credential-shaped fixtures by concatenation) [inferred: no `.env`, no service in the tree]
