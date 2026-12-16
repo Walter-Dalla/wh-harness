@@ -268,12 +268,12 @@ def words(name):
 def glossary_index(path):
     """({covering alias key}, {avoid alias key: term})."""
     cover, avoid = set(), {}
-    for entry in pg.parse_glossary(path, pg.SECTIONS['armadilhas']):
+    for entry in pg.parse_glossary(path, pg.SECTIONS['pitfalls']):
         for alias, kind in entry['aliases']:
-            if kind in ('neg', 'cod'):
+            if kind in ('biz', 'code'):
                 cover.add(alias)
-            elif kind == 'evite':
-                avoid.setdefault(alias, entry['termo'])
+            elif kind == 'avoid':
+                avoid.setdefault(alias, entry['term'])
     return cover, avoid
 
 

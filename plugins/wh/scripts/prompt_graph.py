@@ -2,7 +2,7 @@
 """UserPromptSubmit hook: enriches the prompt with pointers from the glossary, the feature map and CodeGraph.
 
 Deterministic and offline. The project declares its sources in `.claude/profile/context.json`; without that file the
-hook does nothing. The graph (term -> feature -> symbol) is cached in ~/.cache/walter-harness and only rebuilt when
+hook does nothing. The graph (term -> feature -> symbol) is cached in ~/.cache/wh-harness and only rebuilt when
 a source changes.
 
 Manual use:
@@ -20,8 +20,8 @@ import sys
 import unicodedata
 
 CONFIG = os.path.join('.claude', 'profile', 'context.json')
-CACHE_DIR = os.environ.get('WH_CACHE_DIR') or os.path.join(os.path.expanduser('~'), '.cache', 'walter-harness')
-GRAPH_VERSION = 2
+CACHE_DIR = os.environ.get('WH_CACHE_DIR') or os.path.join(os.path.expanduser('~'), '.cache', 'wh-harness')
+GRAPH_VERSION = 3
 # Frames the harness puts in front of a prompt that is not the user's words: a subagent's hand-back, a message from
 # another session, a task notification. Their text matched glossary words by accident in every hand-back of two
 # 2026-11 sessions and changed no decision, so the hook stays silent for them.
@@ -29,19 +29,19 @@ NOT_A_REQUEST = ('[Subagent hand-back]', 'Another Claude session sent a message:
                  '<cross-session-message', '<task-notification')
 MAX_NGRAM = 5
 DEFAULTS = {
-    'glossario': 'docs/GLOSSARIO.md',
+    'glossary': 'docs/GLOSSARY.md',
     'features': 'docs/features',
-    'indice_features': 'docs/features/README.md',
+    'feature_index': 'docs/features/README.md',
     'codegraph': '.codegraph/codegraph.db',
     'class_name_globs': [],
     'max_features': 3,
-    'max_termos': 4,
-    'max_simbolos': 5,
+    'max_terms': 4,
+    'max_symbols': 5,
     'min_score': 1.2,
-    'max_interage': 6,
+    'max_interactions': 6,
     'min_prompt': 12,
     'max_chars': 900,
-    'idioma': 'pt',
+    'language': 'en',
 }
 LABELS = {
     'pt': {'head': 'Contexto determinístico (glossário + features + CodeGraph); só ponteiros, confira antes de afirmar.',
@@ -53,10 +53,18 @@ LABELS = {
 }
 # Accepted section names (PT and EN); context.json may replace them.
 SECTIONS = {
-    'simbolos': ['Símbolos de entrada', 'Entry symbols'],
-    'interacoes': ['Interações', 'Interactions'],
-    'armadilhas': ['Armadilhas', 'Pitfalls'],
+    'symbols': ['Símbolos de entrada', 'Entry symbols'],
+    'interactions': ['Interações', 'Interactions'],
+    'pitfalls': ['Armadilhas', 'Pitfalls'],
 }
+# Key names of before the English ones, still read: old -> new, at the top of context.json and inside `sections`.
+LEGACY = {
+    'top': {'glossario': 'glossary', 'indice_features': 'feature_index', 'max_termos': 'max_terms',
+            'max_simbolos': 'max_symbols', 'max_interage': 'max_interactions', 'idioma': 'language',
+            'secoes': 'sections'},
+    'sections': {'simbolos': 'symbols', 'interacoes': 'interactions', 'armadilhas': 'pitfalls'},
+}
+LEGACY_GLOSSARY = 'docs/GLOSSARIO.md'  # the old default, used when no key names a glossary and the new default is absent
 # Weight of each kind of alias -> feature edge.
 W_KEYWORD, W_ALIAS, W_SYMBOL, W_GLOSS = 3.0, 3.0, 2.0, 1.0
 KIND_RANK = {'class': 0, 'interface': 1, 'struct': 1, 'enum': 1, 'route': 2, 'method': 3, 'property': 4,
@@ -157,14 +165,14 @@ def parse_glossary(path, pitfalls):
         if len(cells) < 2:
             continue
         if any(section.startswith(t) for t in pitfalls):
-            entries.append({'termo': clean_md(cells[1]), 'codigo': cells[0], 'evite': '',
-                            'aliases': [[key(a), 'cod'] for a in code_aliases(cells[0])]})
+            entries.append({'term': clean_md(cells[1]), 'code': cells[0], 'avoid': '',
+                            'aliases': [[key(a), 'code'] for a in code_aliases(cells[0])]})
             continue
-        evite = cells[2] if len(cells) > 2 else ''
-        aliases = [[key(a), 'neg'] for a in business_aliases(cells[0])]
-        aliases += [[key(a), 'cod'] for a in code_aliases(cells[1])]
-        aliases += [[key(a), 'evite'] for a in re.findall(r'"([^"]{3,40})"', evite)]
-        entries.append({'termo': clean_md(cells[0]), 'codigo': cells[1], 'evite': evite,
+        avoid = cells[2] if len(cells) > 2 else ''
+        aliases = [[key(a), 'biz'] for a in business_aliases(cells[0])]
+        aliases += [[key(a), 'code'] for a in code_aliases(cells[1])]
+        aliases += [[key(a), 'avoid'] for a in re.findall(r'"([^"]{3,40})"', avoid)]
+        entries.append({'term': clean_md(cells[0]), 'code': cells[1], 'avoid': avoid,
                         'aliases': [a for a in aliases if a[0]]})
     return entries
 
@@ -188,18 +196,18 @@ def parse_features(root, cfg):
             text = fh.read()
         title = re.search(r'^# (.+)$', text, re.M)
         fm = re.search(r'^aliases:\s*\[(.*)\]\s*$', text, re.M)
-        symbols = BACKTICK.findall(section(text, cfg['secoes']['simbolos']))
-        links = re.findall(r'\]\(([\w\-]+\.md)\)', section(text, cfg['secoes']['interacoes']))
+        symbols = BACKTICK.findall(section(text, cfg['sections']['symbols']))
+        links = re.findall(r'\]\(([\w\-]+\.md)\)', section(text, cfg['sections']['interactions']))
         feats[name] = {
             'path': os.path.relpath(path, root).replace(os.sep, '/'),
-            'titulo': clean_md(title.group(1)) if title else name,
+            'title': clean_md(title.group(1)) if title else name,
             'aliases': [a.strip() for a in fm.group(1).split(',')] if fm else [],
-            'simbolos': [s for s in symbols if IDENT.match(s)],
-            'interage': [l for l in dict.fromkeys(links) if l != name],
-            'corpo': ' ' + key(text) + ' ',
+            'symbols': [s for s in symbols if IDENT.match(s)],
+            'near': [l for l in dict.fromkeys(links) if l != name],
+            'body': ' ' + key(text) + ' ',
             'keywords': [],
         }
-    idx = os.path.join(root, cfg['indice_features'])
+    idx = os.path.join(root, cfg['feature_index'])
     if os.path.exists(idx):
         with open(idx, encoding='utf-8') as fh:
             for line in fh:
@@ -244,8 +252,8 @@ def resolve_symbols(root, cfg, names):
 # ---------- graph ----------
 
 def build_graph(root, cfg):
-    gloss_path = os.path.join(root, cfg['glossario'])
-    entries = parse_glossary(gloss_path, cfg['secoes']['armadilhas']) if os.path.exists(gloss_path) else []
+    gloss_path = os.path.join(root, cfg['glossary'])
+    entries = parse_glossary(gloss_path, cfg['sections']['pitfalls']) if os.path.exists(gloss_path) else []
     feats = parse_features(root, cfg)
     index = {}  # key -> [[type, id, weight]]
 
@@ -256,36 +264,36 @@ def build_graph(root, cfg):
     for name, f in feats.items():
         for kw in f['keywords']:
             add(key(kw), 'f', name, W_KEYWORD)
-        for a in f['aliases'] + [f['titulo']]:
+        for a in f['aliases'] + [f['title']]:
             add(key(a), 'f', name, W_ALIAS)
-        for s in f['simbolos']:
+        for s in f['symbols']:
             add(key(s), 'f', name, W_SYMBOL)
     # An Avoid alias only counts when the word is not a proper term of another row.
-    proper = {a[0] for e in entries for a in e['aliases'] if a[1] != 'evite'}
+    proper = {a[0] for e in entries for a in e['aliases'] if a[1] != 'avoid'}
     gloss2feat = []
     for i, e in enumerate(entries):
         for k, kind in e['aliases']:
-            if kind == 'evite' and k in proper:
+            if kind == 'avoid' and k in proper:
                 continue
-            add(k, 'e' if kind == 'evite' else 'g', i, 1.0)
-        keys = [k for k, kind in e['aliases'] if kind != 'evite']
-        gloss2feat.append([n for n, f in feats.items() if any(' %s ' % k in f['corpo'] for k in keys)])
-    symbols = {s for f in feats.values() for s in f['simbolos']}
-    symbols |= {a for e in entries for a in code_aliases(e['codigo']) if IDENT.match(a)}
+            add(k, 'e' if kind == 'avoid' else 'g', i, 1.0)
+        keys = [k for k, kind in e['aliases'] if kind != 'avoid']
+        gloss2feat.append([n for n, f in feats.items() if any(' %s ' % k in f['body'] for k in keys)])
+    symbols = {s for f in feats.values() for s in f['symbols']}
+    symbols |= {a for e in entries for a in code_aliases(e['code']) if IDENT.match(a)}
     for f in feats.values():
-        del f['corpo']
+        del f['body']
     return {
         'version': GRAPH_VERSION,
-        'glossario': [{'termo': e['termo'], 'codigo': e['codigo'], 'evite': e['evite']} for e in entries],
+        'glossary': [{'term': e['term'], 'code': e['code'], 'avoid': e['avoid']} for e in entries],
         'gloss2feat': gloss2feat,
         'features': feats,
         'index': index,
-        'simbolos': resolve_symbols(root, cfg, symbols),
+        'symbols': resolve_symbols(root, cfg, symbols),
     }
 
 
 def signature(root, cfg):
-    paths = [os.path.join(root, CONFIG), os.path.join(root, cfg['glossario']), os.path.join(root, cfg['codegraph'])]
+    paths = [os.path.join(root, CONFIG), os.path.join(root, cfg['glossary']), os.path.join(root, cfg['codegraph'])]
     paths += glob.glob(os.path.join(root, cfg['features'], '*.md'))
     parts = [str(GRAPH_VERSION), os.path.getmtime(__file__).__repr__()]
     for p in sorted(paths):
@@ -340,7 +348,7 @@ def match(graph, prompt):
 
 
 def score(graph, hits):
-    feats, terms, evites = {}, {}, {}
+    feats, terms, avoids = {}, {}, {}
     for k in hits:
         targets = graph['index'][k]
         nfeat = sum(1 for t in targets if t[0] == 'f') or 1
@@ -350,12 +358,12 @@ def score(graph, hits):
             elif typ == 'g':
                 terms[ident] = terms.get(ident, 0) + 1
             elif typ == 'e':
-                evites.setdefault(ident, k)
-    for i in list(terms) + list(evites):
+                avoids.setdefault(ident, k)
+    for i in list(terms) + list(avoids):
         linked = graph['gloss2feat'][i]
         for f in linked:
             feats[f] = feats.get(f, 0) + W_GLOSS / max(len(linked), 1)
-    return feats, terms, evites
+    return feats, terms, avoids
 
 
 def short(text, n):
@@ -365,37 +373,37 @@ def short(text, n):
 
 def render(graph, cfg, prompt, explain=False):
     hits = match(graph, prompt)
-    feats, terms, evites = score(graph, hits)
+    feats, terms, avoids = score(graph, hits)
     ranked = sorted(feats.items(), key=lambda kv: -kv[1])
     chosen = [f for f, s in ranked if s >= cfg['min_score']][:cfg['max_features']]
-    gl = graph['glossario']
-    lb = LABELS.get(cfg['idioma'], LABELS['pt'])
+    gl = graph['glossary']
+    lb = LABELS.get(cfg['language'], LABELS['pt'])
     lines = []
-    for i, k in list(evites.items())[:2]:
+    for i, k in list(avoids.items())[:2]:
         e = gl[i]
-        lines.append(lb['avoid'] % (k, e['termo'], short(e['codigo'], 60)))
-    term_ids = sorted(terms, key=lambda i: -terms[i])[:cfg['max_termos']]
+        lines.append(lb['avoid'] % (k, e['term'], short(e['code'], 60)))
+    term_ids = sorted(terms, key=lambda i: -terms[i])[:cfg['max_terms']]
     if term_ids:
-        lines.append(lb['terms'] + ': ' + ' · '.join('%s = %s' % (short(re.sub(r'\s*\([^)]*\)', '', gl[i]['termo']), 40),
-                                                       short(gl[i]['codigo'], 70))
+        lines.append(lb['terms'] + ': ' + ' · '.join('%s = %s' % (short(re.sub(r'\s*\([^)]*\)', '', gl[i]['term']), 40),
+                                                       short(gl[i]['code'], 70))
                                              for i in term_ids))
     if chosen:
         fs = graph['features']
-        lines.append(lb['read'] + ': ' + ' · '.join('%s (%s)' % (fs[f]['path'], short(fs[f]['titulo'], 45)) for f in chosen))
-        near = [n for n in fs[chosen[0]]['interage'] if n not in chosen]
+        lines.append(lb['read'] + ': ' + ' · '.join('%s (%s)' % (fs[f]['path'], short(fs[f]['title'], 45)) for f in chosen))
+        near = [n for n in fs[chosen[0]]['near'] if n not in chosen]
         if near:
-            lines.append(lb['near'] + ': ' + ', '.join(n[:-3] for n in near[:cfg['max_interage']]))
+            lines.append(lb['near'] + ': ' + ', '.join(n[:-3] for n in near[:cfg['max_interactions']]))
     # Symbols cited in the prompt first, then the features' entry symbols, alternating between them.
-    cited = [s for s in graph['simbolos'] if key(s) in hits]
-    queues = [list(graph['features'][f]['simbolos']) for f in chosen]
+    cited = [s for s in graph['symbols'] if key(s) in hits]
+    queues = [list(graph['features'][f]['symbols']) for f in chosen]
     order = cited + [q.pop(0) for _ in range(8) for q in queues if q]
     syms, seen = [], set()
     for s in order:
-        if s in graph['simbolos'] and s not in seen:
+        if s in graph['symbols'] and s not in seen:
             seen.add(s)
-            syms.append('%s %s' % (s, graph['simbolos'][s]))
+            syms.append('%s %s' % (s, graph['symbols'][s]))
     if syms:
-        lines.append(lb['symbols'] + ': ' + ' · '.join(syms[:cfg['max_simbolos']]))
+        lines.append(lb['symbols'] + ': ' + ' · '.join(syms[:cfg['max_symbols']]))
     if not lines:
         out = ''
     else:
@@ -426,11 +434,31 @@ def find_root(start):
         cur = parent
 
 
+def rename_keys(data, table):
+    """`data` with the old keys of `table` under their new names; the new key wins when both are present."""
+    out = {k: v for k, v in data.items() if k not in table}
+    for old, new in table.items():
+        if old in data:
+            out.setdefault(new, data[old])
+    return out
+
+
+def current_keys(project):
+    """A project's `context.json` object with every `LEGACY` key under its current name."""
+    out = rename_keys(project, LEGACY['top'])
+    if isinstance(out.get('sections'), dict):
+        out['sections'] = rename_keys(out['sections'], LEGACY['sections'])
+    return out
+
+
 def load_cfg(root):
-    cfg = dict(DEFAULTS)
     with open(os.path.join(root, CONFIG), encoding='utf-8') as fh:
-        cfg.update(json.load(fh))
-    cfg['secoes'] = dict(SECTIONS, **cfg.get('secoes', {}))
+        project = current_keys(json.load(fh))
+    cfg = dict(DEFAULTS, **project)
+    if ('glossary' not in project and not os.path.exists(os.path.join(root, DEFAULTS['glossary']))
+            and os.path.exists(os.path.join(root, LEGACY_GLOSSARY))):
+        cfg['glossary'] = LEGACY_GLOSSARY
+    cfg['sections'] = dict(SECTIONS, **project.get('sections', {}))
     return cfg
 
 
@@ -445,7 +473,7 @@ def main(argv):
         graph = load_graph(root, cfg, force='--build' in argv)
         if '--build' in argv:
             print('graph: %d keys, %d features, %d terms, %d symbols' % (
-                len(graph['index']), len(graph['features']), len(graph['glossario']), len(graph['simbolos'])))
+                len(graph['index']), len(graph['features']), len(graph['glossary']), len(graph['symbols'])))
         if '--query' in args:
             print(render(graph, cfg, args['--query'], explain='--explain' in argv))
         return

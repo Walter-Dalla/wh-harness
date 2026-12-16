@@ -141,6 +141,59 @@ class PromptGraphTest(unittest.TestCase):
         os.utime(path, ns=(1, 1))
         self.assertIn('docs/features/stock.md', self.query('a croissant recipe'))
 
+    def config(self, cfg):
+        with open(os.path.join(self.repo, '.claude', 'profile', 'context.json'), 'w', encoding='utf-8') as fh:
+            json.dump(cfg, fh)
+
+    def test_legacy_keys_still_read(self):
+        docs = os.path.join(self.repo, 'docs')
+        os.rename(os.path.join(docs, 'GLOSSARY.md'), os.path.join(docs, 'terms.md'))
+        os.rename(os.path.join(docs, 'features', 'README.md'), os.path.join(docs, 'map.md'))
+        for name in os.listdir(os.path.join(docs, 'features')):
+            path = os.path.join(docs, 'features', name)
+            with open(path, encoding='utf-8') as fh:
+                text = fh.read()
+            with open(path, 'w', encoding='utf-8') as fh:
+                fh.write(text.replace('## Entry symbols', '## Code').replace('## Interactions', '## Links'))
+        old = {'glossario': 'docs/terms.md', 'indice_features': 'docs/map.md', 'max_termos': 1, 'max_simbolos': 2,
+               'max_interage': 1, 'idioma': 'pt',
+               'secoes': {'simbolos': ['Code'], 'interacoes': ['Links'], 'armadilhas': ['Pitfalls']}}
+        new = {'glossary': 'docs/terms.md', 'feature_index': 'docs/map.md', 'max_terms': 1, 'max_symbols': 2,
+               'max_interactions': 1, 'language': 'pt',
+               'sections': {'symbols': ['Code'], 'interactions': ['Links'], 'pitfalls': ['Pitfalls']}}
+        prompt = 'the showcase shows a sold out croissant and the order of a stamp card'
+        self.config(new)
+        cfg, out = pg.load_cfg(self.repo), self.query(prompt)
+        for part in ('Contexto', 'docs/features/stock.md', 'Símbolos: '):
+            self.assertIn(part, out)
+        self.config(old)
+        self.assertEqual(pg.load_cfg(self.repo), cfg)
+        self.assertEqual(self.query(prompt), out)
+        # both present: the new key wins, at the top and inside the sections
+        stale = {'glossario': 'docs/gone.md', 'indice_features': 'docs/gone.md', 'max_termos': 9, 'max_simbolos': 9,
+                 'max_interage': 9, 'idioma': 'en', 'secoes': {'simbolos': ['Gone']}}
+        self.config(dict(stale, **new))
+        self.assertEqual(pg.load_cfg(self.repo), cfg)
+        self.config(dict(new, sections=dict(new['sections'], simbolos=['Gone'])))
+        self.assertEqual(pg.load_cfg(self.repo), cfg)
+
+    def test_old_default_glossary_is_used_when_the_new_one_is_absent(self):
+        docs = os.path.join(self.repo, 'docs')
+        self.config({})
+        self.assertEqual(pg.load_cfg(self.repo)['glossary'], 'docs/GLOSSARY.md')
+        shutil.copy(os.path.join(docs, 'GLOSSARY.md'), os.path.join(docs, 'GLOSSARIO.md'))
+        self.assertEqual(pg.load_cfg(self.repo)['glossary'], 'docs/GLOSSARY.md')
+        os.remove(os.path.join(docs, 'GLOSSARY.md'))
+        self.assertEqual(pg.load_cfg(self.repo)['glossary'], 'docs/GLOSSARIO.md')
+        self.config({'glossary': 'docs/GLOSSARY.md'})
+        self.assertEqual(pg.load_cfg(self.repo)['glossary'], 'docs/GLOSSARY.md')
+
+    def test_cache_dir_default_is_neutral(self):
+        env = {k: v for k, v in os.environ.items() if k != 'WH_CACHE_DIR'}
+        code = 'import sys; sys.path.insert(0, %r); import prompt_graph; print(prompt_graph.CACHE_DIR)' % os.path.dirname(SCRIPT)
+        out = subprocess.run([sys.executable, '-I', '-c', code], capture_output=True, text=True, env=env, check=True).stdout
+        self.assertEqual(os.path.basename(out.strip()), 'wh-harness')
+
 
 if __name__ == '__main__':
     unittest.main()
@@ -173,5 +226,5 @@ class PromptGraphLimitsTest(PromptGraphTest):
             fh.write(text.replace('## Entry symbols\n', '## Entry symbols\n\nClient: `StampCardView`.\n', 1))
         cfg = pg.load_cfg(self.repo)
         graph = pg.load_graph(self.repo, cfg)
-        self.assertEqual(graph['simbolos']['StampCardView'], 'client/ui/stamp_card.gd:1')
+        self.assertEqual(graph['symbols']['StampCardView'], 'client/ui/stamp_card.gd:1')
         self.assertIn('StampCardView client/ui/stamp_card.gd:1', pg.render(graph, cfg, 'the stamp card rewards a free item'))

@@ -300,7 +300,7 @@ class Check:
             cfg = pg.load_cfg(self.root)
             g = pg.build_graph(self.root, cfg)
             self.add('OK' if g['index'] else 'WARN', 'graph', '%d keys, %d features, %d terms, %d symbols' % (
-                len(g['index']), len(g['features']), len(g['glossario']), len(g['simbolos'])))
+                len(g['index']), len(g['features']), len(g['glossary']), len(g['symbols'])))
         except Exception as exc:  # the diagnosis never aborts
             self.add('WARN', 'graph', 'did not build: %s' % exc)
 
