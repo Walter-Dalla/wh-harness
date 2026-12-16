@@ -290,14 +290,28 @@ def _heredoc_end(text, m):
     return n
 
 
+WORD_EDGE = ' \t\n;&|()'  # what may stand before an unquoted word that starts a comment, a `case` or an `esac`
+
+
+def _word(text, j, word):
+    """`word` stands alone at `text[j]`: a word edge (or the text's start) before it and one (or the end) after it."""
+    end = j + len(word)
+    return (text.startswith(word, j) and (j == 0 or text[j - 1] in WORD_EDGE)
+            and (end == len(text) or text[end] in WORD_EDGE))
+
+
 def _closing(text, j, arithmetic=False):
     """(index after the `)` that closes a substitution whose body starts at `j`, True), or (len(text), False).
     Parentheses inside quotes or inside a heredoc body do not count. Inside an arithmetic, from a `((` (with or without
     `$`) up to its matching `))`, or from a `$[` up to its matching `]`, a `<<` is a shift, not a heredoc;
-    `arithmetic`: the body is one (`$(( … ))`). A here-string `<<<` is one token."""
+    `arithmetic`: the body is one (`$(( … ))`). A here-string `<<<` is one token. Outside quotes and outside an
+    arithmetic, a `#` that starts a word skips to the end of its line (a comment), and between an unquoted word `case`
+    and its `esac` a `)` at the parenthesis level of that `case` ends a pattern, not the substitution (a stack, for
+    nested `case` statements)."""
     n, level, double = len(text), 1, False
     arith = 0 if arithmetic else None  # the level at which the open arithmetic ends
     square = 0  # depth of brackets inside an open `$[ … ]`
+    cases = []  # the parenthesis level of each open `case`, innermost last
     while j < n:
         c = text[j]
         if c == '\\':
@@ -315,6 +329,17 @@ def _closing(text, j, arithmetic=False):
         elif arith is None and not square and text.startswith('<<', j):
             m = HEREDOC.match(text, j)
             j = _heredoc_end(text, m) if m else j + 2
+        elif arith is None and not square and c == '#' and (j == 0 or text[j - 1] in WORD_EDGE):
+            end = text.find('\n', j)
+            j = n if end < 0 else end
+        elif arith is None and not square and _word(text, j, 'case'):
+            cases.append(level)
+            j += len('case')
+        elif cases and cases[-1] == level and arith is None and not square and _word(text, j, 'esac'):
+            cases.pop()
+            j += len('esac')
+        elif cases and cases[-1] == level and arith is None and not square and c == ')':
+            j += 1  # the end of a pattern
         else:
             if arith is None and text.startswith('((', j):
                 arith = level

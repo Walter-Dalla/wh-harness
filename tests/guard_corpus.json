@@ -16,5 +16,15 @@
   {"command": "echo $((1 + 2)) && git commit --no-verify -m x", "verdict": "deny", "why": "a call after an arithmetic is still read"},
   {"command": "x=$(case a in a) git commit --no-verify -m x;; esac)", "verdict": "deny", "why": "an unquoted substitution holding a case is read at the top"},
   {"command": "echo \"$(case a in (a) git commit --no-verify -m x;; esac)\"", "verdict": "deny", "why": "a (pattern) case form keeps its parentheses balanced"},
-  {"command": "echo \"$( (cd /tmp) ; git commit --no-verify -m x)\"", "verdict": "deny", "why": "a subshell at the start of a substitution, with a space after $("}
+  {"command": "echo \"$( (cd /tmp) ; git commit --no-verify -m x)\"", "verdict": "deny", "why": "a subshell at the start of a substitution, with a space after $("},
+  {"command": "echo \"$(case a in a) git commit --no-verify -m x;; esac)\"", "verdict": "deny", "why": "item 8: the ) of a case pattern does not close a double-quoted substitution"},
+  {"command": "echo \"$(case a in a) git commit -n;; esac)\"", "verdict": "deny", "why": "QA-final-03: the measured case form, after its fix"},
+  {"command": "echo \"$(case a in a|b) git commit --no-verify -m x;; esac)\"", "verdict": "deny", "why": "item 8: two patterns before one )"},
+  {"command": "echo \"$(case a in a) case b in b) git commit --no-verify -m x;; esac;; esac)\"", "verdict": "deny", "why": "item 8: a case nested in a case"},
+  {"command": "echo \"$(echo hi # a ) b\ngit commit --no-verify -m x)\"", "verdict": "deny", "why": "item 8: a ) in a comment does not close the substitution"},
+  {"command": "echo \"$(echo hi;# a ) b\ngit commit --no-verify -m x)\"", "verdict": "deny", "why": "item 8: a comment after ; on the same line as code"},
+  {"command": "echo \"$(echo a#b)\"", "verdict": "pass", "why": "item 8 control: a # inside a word is no comment"},
+  {"command": "echo \"$(echo caser) git commit --no-verify -m x\"", "verdict": "pass", "why": "item 8 control: caser is no case, its ) closes the substitution"},
+  {"command": "echo \"$(echo in-case) git commit --no-verify -m x\"", "verdict": "pass", "why": "item 8 control: in-case is no case"},
+  {"command": "echo \"$(echo esac) git commit --no-verify -m x\"", "verdict": "pass", "why": "item 8 control: an esac with no case changes nothing"}
 ]

@@ -397,6 +397,22 @@ class GuardBashTest(GuardCase):
                       self.reason(self.bash('cat <<< "(" ; echo "$(git commit -n -m x)"')))
         self.assertEqual(self.calls(), [])
 
+    def test_case_pattern_and_comment_inside_a_substitution(self):
+        """A `)` that ends a case pattern or sits in a comment does not close the `$( … )` around it."""
+        for command in ('echo "$(case a in a) git commit --no-verify -m x;; esac)"',
+                        'echo "$(case a in a|b) git commit --no-verify -m x;; esac)"',
+                        'echo "$(case a in a) case b in b) git commit --no-verify -m x;; esac;; esac)"',
+                        'echo "$(echo hi # a ) b\ngit commit --no-verify -m x)"',
+                        'echo "$(echo hi;# a ) b\ngit commit --no-verify -m x)"'):
+            with self.subTest(command=command):
+                self.assertIn('--no-verify skips the checks', self.reason(self.bash(command)))
+        for command in ('echo "$(echo a#b)"', 'echo "$(echo caser) git commit --no-verify -m x"',
+                        'echo "$(echo in-case) git commit --no-verify -m x"',
+                        'echo "$(echo esac) git commit --no-verify -m x"'):
+            with self.subTest(command=command):
+                self.assertPass(self.bash(command))
+        self.assertEqual(self.calls(), [])
+
     def test_corpus_verdicts(self):
         """Every command of tests/guard_corpus.json keeps its verdict: `deny` (the deny output), `scan` (no deny, the
         fake gitleaks ran) or `pass` (no output, no gitleaks run). A change to the Bash reader runs them all."""
