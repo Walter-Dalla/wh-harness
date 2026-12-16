@@ -1,7 +1,7 @@
 {
-  "glossario": "docs/GLOSSARY.md",
+  "glossary": "docs/GLOSSARY.md",
   "features": "docs/features",
-  "indice_features": "docs/features/README.md",
+  "feature_index": "docs/features/README.md",
   "codegraph": ".codegraph/codegraph.db",
-  "idioma": "en"
+  "language": "en"
 }
