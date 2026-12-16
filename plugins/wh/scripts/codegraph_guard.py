@@ -173,7 +173,7 @@ class Stamp:
             self.window = float(os.environ.get('WH_CODEGRAPH_WINDOW') or DEFAULT_WINDOW)
         except ValueError:
             self.window = DEFAULT_WINDOW
-        if not math.isfinite(self.window):
+        if not math.isfinite(self.window) or self.window < 0:
             self.window = DEFAULT_WINDOW
 
     def touch(self):
