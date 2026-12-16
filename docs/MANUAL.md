@@ -80,16 +80,17 @@ The command uses `python3`; on a native Windows without that name (`python`/`py`
 
 The script receives the event as JSON on stdin (`prompt`, `cwd`), matches the text against a domain graph and returns `hookSpecificOutput.additionalContext`. That text enters the model's context together with the prompt. There is no LLM, network or randomness: the same prompt with the same sources always produces the same output.
 
-Example output (from a Portuguese-language project, `idioma: pt`):
+Example output (the demo of `examples/demo`), for the prompt "the shelf shows a drill out of service but the rental still goes through":
 
 ```
-[wh:prompt-graph] Contexto determinístico (glossário + features + CodeGraph); só ponteiros, confira antes de afirmar.
-Evite "vitrine": o termo é Balcão (`Counter`)
-Termos: Balcão = `Counter` · Porção = portion (`Portions`)
-Ler: docs/features/balcoes.md (Balcões e pratos preferidos) · docs/features/cozinha.md (Cozinha e cardápio)
-Interage com: tudo-pronto, fregueses, despensa, clientes, reputacao, decorar
-Símbolos: CounterService Backend/Src/Services/CounterService.cs:48 · Counter …/Counter.cs:3
+[wh:prompt-graph] Deterministic context (glossary + features + CodeGraph); pointers only, verify before asserting.
+Avoid "shelf": the term is Rack (tools ready to rent) (`Rack`, `RackSlot`)
+Terms: Rental = `Rental`, `RentalService`
+Read: docs/features/inventory.md (Tool rack and maintenance) · docs/features/rentals.md (Rentals, pickup and return)
+Symbols: Rental src/rentals/rental.py:5 · MaintenanceSchedule src/inventory/maintenance_schedule.go:20 · RentalService src/rentals/rental_service.py:12 · Rack src/inventory/rack.go:8 · PickupWindow src/rentals/pickup_window.py:1
 ```
+
+With `"language": "pt"` the labels come in Portuguese.
 
 The output has pointers only and a `max_chars` cap. The model decides what to open. A prompt with no domain term injects nothing.
 
@@ -127,11 +128,11 @@ The output has pointers only and a `max_chars` cap. The model decides what to op
 - **Feature → feature:** `[x](x.md)` links of the `## Interactions` section. They become the "Interacts with" line of the highest-scoring feature.
 - **Symbol → `file:line`:** read-only query to the CodeGraph SQLite (`nodes.name`). When the same name appears more than once, the one with the best kind wins (class, then interface, route, method…), outside a test folder and with the shortest path. The `class_name_globs` globs resolve `class_name X` of Godot scripts, which are not in the index.
 
-**Avoid rule:** a quoted synonym only becomes a warning when it is not a proper term of another row. Example: "nível" is avoided in "Tier", but it is the term Nível, so it produces no warning.
+**Avoid rule:** a quoted synonym only becomes a warning when it is not a proper term of another row. Example: "return" is avoided in "Maintenance", but it is the term Return, so it produces no warning.
 
 ### 3.4 Query (per prompt)
 
-1. **Normalization** (the same for prompt and keys): NFKD without accents, lowercase, tokens `[a-z0-9_]+` and a simple PT-BR plural stem (`-ões`/`-ães` → `-ão`, `-ais` → `-al`, `-eis` → `-el`, `-ns` → `-m`, final `-s`). Identifiers become a single token (`CounterService` → `counterservice`).
+1. **Normalization** (the same for prompt and keys): NFKD without accents, lowercase, tokens `[a-z0-9_]+` and a simple plural stem with rules per `language`: every language drops a final `-s` (not `-ss`, and only in a word longer than 3 characters), and `pt` first tries `-ões`/`-ães` → `-ão`, `-ais` → `-al`, `-eis` → `-el` and `-ns` → `-m`. Identifiers become a single token (`RentalService` → `rentalservice`).
 2. **Greedy n-gram matching**, from the longest (5 tokens) to the shortest. A token already used does not enter a shorter match.
 3. **Scoring:** each matched key adds `weight / number of features it points at` to each feature. Each matched term adds 1 split among the features linked to it.
 4. **Output:**
@@ -286,15 +287,15 @@ The parser works by markdown convention. Off-format lines are ignored without er
 
 | Business | Code | Avoid / note |
 |---|---|---|
-| Counter | `Counter` | "display case" |
-| Table / chair | `Table` / `Chair` | |
-| Customer (anonymous customer) | NPC: `ActiveNpc`, `Npc` | "patron" for the anonymous one |
+| Rack | `Rack` | "shelf" |
+| Drill / saw | `Drill` / `Saw` | |
+| Member (a customer with a card) | account: `Member`, `MemberCard` | "client" for one with a card |
 
 ## Pitfalls
 
 | In the code | Means | Why |
 |---|---|---|
-| `Entrace` | entrance / door | historical typo |
+| `Maintenence` | maintenance job table | historical typo |
 ```
 
 - **Business:** parts split by `/` or `,` become keys. Text in parentheses is a description and does not become a key. Parts shorter than 3 characters are dropped.
@@ -309,26 +310,26 @@ The parser works by markdown convention. Off-format lines are ignored without er
 ```markdown
 | File | Feature | Look here when the task talks about… |
 |---|---|---|
-| [counters.md](counters.md) | Counters (F-04) | counter, portion, `CounterService`, `counter_empty` |
+| [rentals.md](rentals.md) | Rentals (F-04) | rental, pickup, `RentalService`, `rental_late` |
 ```
 
 `docs/features/<feature>.md`:
 
 ```markdown
 ---
-aliases: [Counters, Favorite dishes, F-04]
+aliases: [Rentals, Pickup, F-04]
 ---
 
-# Counters and favorite dishes (F-04)
+# Rentals, pickup and return (F-04)
 
 ## Entry symbols
 
-Backend: `CounterService`, `Counter`, `CounterDto`.
-Client: `KitchenStore`.
+Backend: `RentalService`, `Rental`, `RentalDto`.
+Client: `RentalStore`.
 
 ## Interactions
 
-- **Kitchen** ([kitchen.md](kitchen.md)): …
+- **Inventory** ([inventory.md](inventory.md)): …
 ```
 
 Sections read: `aliases` frontmatter, `# Title`, `## Entry symbols` (only identifiers in backticks) and `## Interactions` (only `[...](x.md)` links). The rest of the body only serves to link glossary terms to the feature.
@@ -439,10 +440,10 @@ python3 -I $H --build --root .
 # graph: 1059 keys, 29 features, 240 terms, 334 symbols
 
 # Simulates a prompt; --explain shows the matched keys and the ranking on stderr
-python3 -I $H --query "the counter does not receive portions" --root . --explain
+python3 -I $H --query "the rental does not free the rack" --root . --explain
 
 # Simulates the real hook event
-echo '{"prompt":"the counter does not receive portions","cwd":"'$PWD'"}' | python3 -I $H
+echo '{"prompt":"the rental does not free the rack","cwd":"'$PWD'"}' | python3 -I $H
 ```
 
 | Symptom | Probable cause | What to do |
@@ -489,9 +490,9 @@ To turn off in one session only: `WH_PROMPT_GRAPH=0 claude`. To turn off in the 
 
 ## 8. Known limits
 
-- **Lexical, not semantic matching.** "Angry patron" matches "patron", but a paraphrase with no word from the glossary or the index matches nothing. Quality depends on the index keywords.
-- **Simplified plural stem.** Irregular forms (`pães`, `colheres`) may not match the singular.
-- **A term with a very common name** (e.g. "café", "nível") matches often. Its weight is already split among the features it points at, but it still appears under "Terms".
+- **Lexical, not semantic matching.** "Angry member" matches "member", but a paraphrase with no word from the glossary or the index matches nothing. Quality depends on the index keywords.
+- **Simplified plural stem.** Irregular plurals (`batteries`, `knives`) may not match the singular.
+- **A term with a very common name** (e.g. "tool", "return") matches often. Its weight is already split among the features it points at, but it still appears under "Terms".
 - **Only names resolve.** CodeGraph links a name to `file:line`; the resolution does not follow calls. Code navigation remains `codegraph explore`.
 - **The hook does not see a skill invoked by another skill**, only the text the user sent.
 - **An agent worktree with no change is removed when the agent ends** (behavior of `isolation: "worktree"`): that is why QA output, retro and checkpoint go to an absolute path in `<root>/.impl/<slug>/`, and the code QA runs in the clone, without a worktree.
