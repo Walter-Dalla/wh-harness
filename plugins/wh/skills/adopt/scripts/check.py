@@ -1,7 +1,8 @@
 #!/usr/bin/env python3
 """Adoption diagnosis of the `wh` harness in a repository: what exists, what is missing, what is off the template.
 
-Deterministic, stdlib only, never writes to the repo. One line per item: `OK | MISSING | OUTDATED | WARN  <item>  <detail>`.
+Deterministic, stdlib only, never writes to the repo. One line per item: `OK | MISSING | OUTDATED | WARN | ACCEPTED  <item>  <detail>`
+(ACCEPTED: a WARN or MISSING line the owner listed in `.claude/profile/check.json`).
 Exits with 1 when there is any MISSING or OUTDATED, 0 otherwise.
 
 Usage:
@@ -498,7 +499,38 @@ class Check:
         self.codegraph()
         self.links()
         self.agents()
+        self.accepted()
         return self.items
+
+    def accepted(self):
+        """`.claude/profile/check.json` `{"accepted": [...]}`: an entry `<item>` or `<item>: <start of the detail>` turns the
+        `WARN` and `MISSING` lines it matches into `ACCEPTED` (the owner's decision); `OUTDATED` and `OK` stay."""
+        try:
+            text = read(self.p(PROFILE_DIR, 'check.json'))
+        except ValueError:  # not UTF-8
+            text = ''
+        if text is None:
+            return
+        try:
+            cfg = json.loads(text)
+        except ValueError:
+            cfg = None
+        entries = cfg.get('accepted') if isinstance(cfg, dict) else None
+        if not isinstance(entries, list):
+            self.add('WARN', 'check.json', 'not an object with a list under "accepted": nothing accepted')
+            return
+        unmatched = []
+        for entry in entries:
+            # an ACCEPTED line still counts as matched: two entries may name the same line
+            hits = [it for it in self.items if it['estado'] in ('WARN', 'MISSING', 'ACCEPTED') and isinstance(entry, str) and (
+                it['item'] == entry or (': ' in entry and it['item'] == entry.split(': ', 1)[0]
+                                        and it['detalhe'].startswith(entry.split(': ', 1)[1])))]
+            for it in hits:
+                it['estado'] = 'ACCEPTED'
+            if not hits:
+                unmatched.append(entry if isinstance(entry, str) else json.dumps(entry))
+        for entry in unmatched:
+            self.add('WARN', 'check.json', 'accepted entry matches no line: ' + entry)
 
 
 def main(argv):
@@ -513,7 +545,8 @@ def main(argv):
         for it in items:
             print('%-8s  %-22s %s' % (it['estado'], it['item'], it['detalhe']))
         count = lambda state: sum(1 for it in items if it['estado'] == state)  # noqa: E731
-        print('%d MISSING, %d OUTDATED, %d WARN' % (count('MISSING'), count('OUTDATED'), count('WARN')))
+        accepted = ', %d ACCEPTED' % count('ACCEPTED') if count('ACCEPTED') else ''
+        print('%d MISSING, %d OUTDATED, %d WARN%s' % (count('MISSING'), count('OUTDATED'), count('WARN'), accepted))
     return 1 if any(it['estado'] in ('MISSING', 'OUTDATED') for it in items) else 0
 
 

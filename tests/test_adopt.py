@@ -446,6 +446,59 @@ class ChecarTest(unittest.TestCase):
         self.assertEqual(size('_common'), [
             '3008 characters (target ≤ 3000); largest sections: Git 3008 (cited by impl-dev); cited by no skill or agent: —'])
 
+    def test_accepted_list_turns_warn_and_missing_into_accepted(self):
+        repo = os.path.join(self.tmp, 'repo')
+        shutil.copytree(DEMO, repo)
+        self.write(repo, '.claude/settings.json', json.dumps(SETTINGS))
+        self.write(repo, '.gitignore', '.codegraph/\n/retro/\n/pending/\n' + ENV_IGNORE)
+        self.copy_agents(repo)
+
+        def accept(value):
+            self.write(repo, '.claude/profile/check.json', value if isinstance(value, str) else json.dumps(value))
+            code, _, itens = run(repo)
+            return code, itens
+
+        def state(itens, item):
+            return sorted({it['estado'] for it in itens if it['item'] == item})
+
+        def notes(itens):
+            return [it['detalhe'] for it in itens if it['item'] == 'check.json']
+        # without CLAUDE.md the only MISSING is the repo map: accepted, the exit is 0
+        code, itens = accept({'accepted': ['repo map', 'guardrail: no CI workflow', 'guardrail: something else', 'nope', 1, {'a': 1}]})
+        self.assertEqual(code, 0, itens)
+        self.assertEqual(state(itens, 'repo map'), ['ACCEPTED'])
+        self.assertEqual(state(itens, 'guardrail'), ['ACCEPTED'])
+        self.assertEqual(notes(itens), ['accepted entry matches no line: guardrail: something else',
+                                        'accepted entry matches no line: nope', 'accepted entry matches no line: 1',
+                                        'accepted entry matches no line: {"a": 1}'])
+        self.assertEqual(state(itens, 'check.json'), ['WARN'])
+        # an OUTDATED line is never accepted
+        self.write(repo, '.claude/agents/Explore.md', '---\nname: Explore\n---\n<!-- wh-template: explore 0 -->\nold\n')
+        code, itens = accept({'accepted': ['repo map', 'agents']})
+        self.assertEqual(code, 1)
+        self.assertIn('OUTDATED', state(itens, 'agents'))
+        self.assertNotIn('ACCEPTED', state(itens, 'agents'))
+        self.copy_agents(repo)
+        # the three bad shapes: nothing accepted, one warning
+        bad = 'not an object with a list under "accepted": nothing accepted'
+        for value in ('{nope', [1], {'accepted': 'repo map'}):
+            code, itens = accept(value)
+            self.assertEqual(code, 1, value)
+            self.assertEqual(state(itens, 'repo map'), ['MISSING'])
+            self.assertEqual(notes(itens), [bad])
+        # absent file: no line; the text summary counts the accepted lines only when there are some
+        os.remove(os.path.join(repo, '.claude', 'profile', 'check.json'))
+        self.assertEqual(notes(run(repo)[2]), [])
+        alone = {'GIT_CONFIG_GLOBAL': os.devnull, 'GIT_CONFIG_NOSYSTEM': '1', 'XDG_CONFIG_HOME': self.tmp}
+
+        def summary():
+            out = subprocess.run([sys.executable, '-I', SCRIPT, '--root', repo, '--plugin-root', PLUGIN],
+                                 capture_output=True, text=True, env={**os.environ, **alone}).stdout
+            return out.splitlines()[-1]
+        self.assertNotIn('ACCEPTED', summary())
+        self.write(repo, '.claude/profile/check.json', json.dumps({'accepted': ['repo map']}))
+        self.assertRegex(summary(), r'^0 MISSING, 0 OUTDATED, \d+ WARN, 1 ACCEPTED$')
+
 
 if __name__ == '__main__':
     unittest.main()
