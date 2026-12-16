@@ -65,8 +65,36 @@ class PromptGraphTest(unittest.TestCase):
         return out.stdout
 
     def test_normalization_folds_accents_case_and_plurals(self):
-        self.assertEqual(pg.tokens('Balcões, Mesas e PORÇÕES'), ['balcao', 'mesa', 'e', 'porcao'])
+        self.assertEqual(pg.tokens('Balcões, Mesas e PORÇÕES', 'pt'), ['balcao', 'mesa', 'e', 'porcao'])
         self.assertEqual(pg.tokens('StampCards'), ['stampcard'])
+
+    def test_stem_rules_follow_the_language(self):
+        for plural, singular in (('tokens', 'token'), ('columns', 'column'), ('versions', 'version')):
+            self.assertEqual(pg.key(plural), singular)
+            self.assertEqual(pg.key(singular), singular)
+        self.assertEqual(pg.key('opções', 'pt'), pg.key('opção', 'pt'))
+        self.assertEqual(pg.key('tokens', 'xx'), 'token')  # an unknown language reads as English
+
+    def test_business_names_split_on_the_connective_of_the_language(self):
+        self.assertEqual(pg.business_aliases('Orders and Pickup'), ['Orders', 'Pickup'])
+        self.assertEqual(pg.business_aliases('Pedido e Retirada'), ['Pedido e Retirada'])
+        self.assertEqual(pg.business_aliases('Pedido e Retirada', 'pt'), ['Pedido', 'Retirada'])
+
+    def test_default_labels_are_english(self):
+        prompt = 'the pickup slot is wrong for late orders'
+        self.config({})
+        self.assertTrue(self.query(prompt).startswith('[wh:prompt-graph] ' + pg.LABELS['en']['head'] + '\n'))
+        self.config({'language': 'pt'})
+        self.assertTrue(self.query(prompt).startswith('[wh:prompt-graph] ' + pg.LABELS['pt']['head'] + '\n'))
+
+    def test_the_configured_language_reaches_sources_and_prompt(self):
+        path = os.path.join(self.repo, 'docs', 'features', 'README.md')
+        with open(path, 'a', encoding='utf-8') as fh:
+            fh.write('| [stock.md](stock.md) | Pantry | balcão |\n')
+        self.config({'language': 'pt'})
+        self.assertIn('docs/features/stock.md', self.query('os balcões da loja'))
+        self.config({'language': 'en'})
+        self.assertEqual(self.query('os balcões da loja'), '')
 
     def test_full_output_is_deterministic(self):
         prompt = 'the showcase shows a sold out croissant but the order still goes through'

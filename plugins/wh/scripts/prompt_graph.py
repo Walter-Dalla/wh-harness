@@ -51,6 +51,11 @@ LABELS = {
            'avoid': 'Avoid "%s": the term is %s (%s)', 'terms': 'Terms', 'read': 'Read', 'near': 'Interacts with',
            'symbols': 'Symbols'},
 }
+# Plural rules and the connective between two business names, per language; an unknown language reads as English.
+LANG = {
+    'pt': {'stem': (('oes', 'ao'), ('aes', 'ao'), ('ais', 'al'), ('eis', 'el'), ('ns', 'm')), 'and': 'e'},
+    'en': {'stem': (), 'and': 'and'},
+}
 # Accepted section names (PT and EN); context.json may replace them.
 SECTIONS = {
     'symbols': ['Símbolos de entrada', 'Entry symbols'],
@@ -77,8 +82,8 @@ IDENT = re.compile(r'^[A-Za-z_][A-Za-z0-9_.]*$')
 
 # ---------- normalization ----------
 
-def _stem(tok):
-    for suf, rep in (('oes', 'ao'), ('aes', 'ao'), ('ais', 'al'), ('eis', 'el'), ('ns', 'm')):
+def _stem(tok, rules):
+    for suf, rep in rules:
         if tok.endswith(suf) and len(tok) > len(suf) + 2:
             return tok[:-len(suf)] + rep
     if tok.endswith('s') and len(tok) > 3 and not tok.endswith('ss'):
@@ -86,14 +91,15 @@ def _stem(tok):
     return tok
 
 
-def tokens(text):
+def tokens(text, lang='en'):
+    rules = LANG.get(lang, LANG['en'])['stem']
     text = unicodedata.normalize('NFKD', text)
     text = ''.join(c for c in text if not unicodedata.combining(c)).lower()
-    return [_stem(t) for t in re.findall(r'[a-z0-9_]+', text)]
+    return [_stem(t, rules) for t in re.findall(r'[a-z0-9_]+', text)]
 
 
-def key(text):
-    return ' '.join(tokens(text))
+def key(text, lang='en'):
+    return ' '.join(tokens(text, lang))
 
 
 def clean_md(text):
@@ -132,10 +138,10 @@ def split_keywords(cell):
     return parts
 
 
-def business_aliases(cell):
+def business_aliases(cell, lang='en'):
     outside = re.sub(r'\([^)]*\)', ' ', cell)
     outside = re.sub(r'`[^`]*`', ' ', outside)
-    parts = re.split(r'\s*/\s*|,\s*|\s+e\s+(?=[A-ZÀ-Ú])', outside)
+    parts = re.split(r'\s*/\s*|,\s*|\s+%s\s+(?=[A-ZÀ-Ú])' % LANG.get(lang, LANG['en'])['and'], outside)
     return [p for p in (re.sub(r'[^\w\s\-áéíóúâêôãõçÁÉÍÓÚÂÊÔÃÕÇ]', '', x).strip() for x in parts) if len(p) >= 3]
 
 
@@ -148,7 +154,7 @@ def code_aliases(cell):
     return out
 
 
-def parse_glossary(path, pitfalls):
+def parse_glossary(path, pitfalls, lang='en'):
     entries, section = [], ''
     with open(path, encoding='utf-8') as fh:
         lines = fh.read().splitlines()
@@ -166,12 +172,12 @@ def parse_glossary(path, pitfalls):
             continue
         if any(section.startswith(t) for t in pitfalls):
             entries.append({'term': clean_md(cells[1]), 'code': cells[0], 'avoid': '',
-                            'aliases': [[key(a), 'code'] for a in code_aliases(cells[0])]})
+                            'aliases': [[key(a, lang), 'code'] for a in code_aliases(cells[0])]})
             continue
         avoid = cells[2] if len(cells) > 2 else ''
-        aliases = [[key(a), 'biz'] for a in business_aliases(cells[0])]
-        aliases += [[key(a), 'code'] for a in code_aliases(cells[1])]
-        aliases += [[key(a), 'avoid'] for a in re.findall(r'"([^"]{3,40})"', avoid)]
+        aliases = [[key(a, lang), 'biz'] for a in business_aliases(cells[0], lang)]
+        aliases += [[key(a, lang), 'code'] for a in code_aliases(cells[1])]
+        aliases += [[key(a, lang), 'avoid'] for a in re.findall(r'"([^"]{3,40})"', avoid)]
         entries.append({'term': clean_md(cells[0]), 'code': cells[1], 'avoid': avoid,
                         'aliases': [a for a in aliases if a[0]]})
     return entries
@@ -204,7 +210,7 @@ def parse_features(root, cfg):
             'aliases': [a.strip() for a in fm.group(1).split(',')] if fm else [],
             'symbols': [s for s in symbols if IDENT.match(s)],
             'near': [l for l in dict.fromkeys(links) if l != name],
-            'body': ' ' + key(text) + ' ',
+            'body': ' ' + key(text, cfg['language']) + ' ',
             'keywords': [],
         }
     idx = os.path.join(root, cfg['feature_index'])
@@ -252,8 +258,9 @@ def resolve_symbols(root, cfg, names):
 # ---------- graph ----------
 
 def build_graph(root, cfg):
+    lang = cfg['language']
     gloss_path = os.path.join(root, cfg['glossary'])
-    entries = parse_glossary(gloss_path, cfg['sections']['pitfalls']) if os.path.exists(gloss_path) else []
+    entries = parse_glossary(gloss_path, cfg['sections']['pitfalls'], lang) if os.path.exists(gloss_path) else []
     feats = parse_features(root, cfg)
     index = {}  # key -> [[type, id, weight]]
 
@@ -263,11 +270,11 @@ def build_graph(root, cfg):
 
     for name, f in feats.items():
         for kw in f['keywords']:
-            add(key(kw), 'f', name, W_KEYWORD)
+            add(key(kw, lang), 'f', name, W_KEYWORD)
         for a in f['aliases'] + [f['title']]:
-            add(key(a), 'f', name, W_ALIAS)
+            add(key(a, lang), 'f', name, W_ALIAS)
         for s in f['symbols']:
-            add(key(s), 'f', name, W_SYMBOL)
+            add(key(s, lang), 'f', name, W_SYMBOL)
     # An Avoid alias only counts when the word is not a proper term of another row.
     proper = {a[0] for e in entries for a in e['aliases'] if a[1] != 'avoid'}
     gloss2feat = []
@@ -331,8 +338,8 @@ def load_graph(root, cfg, force=False):
 
 # ---------- query ----------
 
-def match(graph, prompt):
-    toks = tokens(prompt)
+def match(graph, prompt, lang='en'):
+    toks = tokens(prompt, lang)
     used = [False] * len(toks)
     hits = []
     for n in range(min(MAX_NGRAM, len(toks)), 0, -1):
@@ -372,12 +379,12 @@ def short(text, n):
 
 
 def render(graph, cfg, prompt, explain=False):
-    hits = match(graph, prompt)
+    hits = match(graph, prompt, cfg['language'])
     feats, terms, avoids = score(graph, hits)
     ranked = sorted(feats.items(), key=lambda kv: -kv[1])
     chosen = [f for f, s in ranked if s >= cfg['min_score']][:cfg['max_features']]
     gl = graph['glossary']
-    lb = LABELS.get(cfg['language'], LABELS['pt'])
+    lb = LABELS.get(cfg['language'], LABELS['en'])
     lines = []
     for i, k in list(avoids.items())[:2]:
         e = gl[i]
@@ -394,7 +401,7 @@ def render(graph, cfg, prompt, explain=False):
         if near:
             lines.append(lb['near'] + ': ' + ', '.join(n[:-3] for n in near[:cfg['max_interactions']]))
     # Symbols cited in the prompt first, then the features' entry symbols, alternating between them.
-    cited = [s for s in graph['symbols'] if key(s) in hits]
+    cited = [s for s in graph['symbols'] if key(s, cfg['language']) in hits]
     queues = [list(graph['features'][f]['symbols']) for f in chosen]
     order = cited + [q.pop(0) for _ in range(8) for q in queues if q]
     syms, seen = [], set()
