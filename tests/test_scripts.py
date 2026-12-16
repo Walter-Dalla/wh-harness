@@ -1051,7 +1051,14 @@ class ScriptsTest(unittest.TestCase):
         git(self.repo, 'merge', '-q', '--no-ff', 'untracked', '-m', 'merge untracked')
         with open(os.path.join(untracked, 'new.txt'), 'w') as fh:
             fh.write('x')
-        remote = os.path.join(self.tmp, 'remote.git')  # pushed and not merged: kept
+        ignored = worktree('ignored')  # merged, clean, holding a gitignored file: kept (remove would delete it)
+        with open(os.path.join(ignored, '.gitignore'), 'w') as fh:
+            fh.write('.env\n')
+        commit_in(ignored, 'ignored')
+        git(self.repo, 'merge', '-q', '--no-ff', 'ignored', '-m', 'merge ignored')
+        with open(os.path.join(ignored, '.env'), 'w') as fh:
+            fh.write('SECRET=local\n')
+        remote =os.path.join(self.tmp, 'remote.git')  # pushed and not merged: kept
         git(self.tmp, 'init', '-q', '--bare', remote)
         git(self.repo, 'remote', 'add', 'origin', remote)
         pushed = worktree('pushed')
@@ -1066,6 +1073,7 @@ class ScriptsTest(unittest.TestCase):
                 'KEPT: %s (ff)' % ff,
                 'KEPT: %s (local) · 1 commit(s) in neither main nor a remote' % local,
                 'KEPT: %s (untracked) · local changes' % untracked,
+                'KEPT: %s (ignored) · ignored files' % ignored,
                 'KEPT: %s (pushed) · pushed, not merged into main' % pushed,
                 'KEPT: %s (detached)' % detached]
         code, out = run(CLEANUP, self.tmp, self.repo, 'demo', '--dry-run')
@@ -1086,8 +1094,9 @@ class ScriptsTest(unittest.TestCase):
         self.assertEqual(lines[-1], 'CLEANUP OK: 1 worktree(s) removed')
         self.assertFalse(os.path.exists(merged))
         self.assertEqual(git(self.repo, 'branch', '--list', 'merged'), 'merged')  # the branch stays
-        for path in (locked, fresh, ff, local, untracked, pushed, detached):
+        for path in (locked, fresh, ff, local, untracked, ignored, pushed, detached):
             self.assertTrue(os.path.isdir(path), path)
+        self.assertTrue(os.path.isfile(os.path.join(ignored, '.env')))
         porcelain = git(self.repo, 'worktree', 'list', '--porcelain').splitlines()
         self.assertTrue([l for l in porcelain if l == 'locked' or l.startswith('locked ')], porcelain)  # never unlocked
 
