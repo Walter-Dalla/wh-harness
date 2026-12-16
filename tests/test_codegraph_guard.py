@@ -103,9 +103,12 @@ class GuardReadTest(GuardCase):
         self.assertPass(self.read('main.aa'))
 
     def test_a_window_that_is_no_number_is_the_default(self):
-        for value in ('soon', 'nan', 'inf', ''):
+        for value in ('soon', 'nan', 'inf', '-5', ''):
             with self.subTest(value=value):
                 self.assertDeny(self.read('main.aa', {'WH_CODEGRAPH_WINDOW': value}), 'main.aa is indexed (alpha)')
+
+    def test_a_window_under_a_minute_is_not_told_as_zero(self):
+        self.assertDeny(self.read('main.aa', {'WH_CODEGRAPH_WINDOW': '30'}), 'main.aa is indexed (alpha)', 1)
 
     def test_agents_do_not_share_a_stamp(self):
         self.assertPass(self.explore(agent_id='a1'))

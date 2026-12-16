@@ -354,7 +354,7 @@ def decide(event):
         return None
     if what is None or not stamp.writable():
         return None
-    return DENY.format(what=what, root=root, minutes=int(stamp.window // 60))
+    return DENY.format(what=what, root=root, minutes=math.ceil(stamp.window / 60))
 
 
 def main():
