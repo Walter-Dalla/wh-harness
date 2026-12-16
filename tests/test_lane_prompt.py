@@ -41,7 +41,7 @@ class LanePromptTest(unittest.TestCase):
 
     def setUp(self):
         self.setUp_repo()
-        self.remote_with_lane()  # repo on impl/demo at the base; origin/impl/demo-f1 adds src/a.cs
+        self.remote_with_lane()  # repo on impl/demo at the base; origin/impl/demo-f1 adds src/a.txt
         with open(os.path.join(self.repo, '.git', 'info', 'exclude'), 'a', encoding='utf-8') as fh:
             fh.write('.impl/\n')
         self.write('.impl/demo/f1.md', LANE)
@@ -99,7 +99,7 @@ class LanePromptTest(unittest.TestCase):
         ])
         with open(diff, encoding='utf-8') as fh:
             text = fh.read()
-        self.assertEqual(re.findall(r'^diff --git .*$', text, re.M), ['diff --git a/src/a.cs b/src/a.cs'])
+        self.assertEqual(re.findall(r'^diff --git .*$', text, re.M), ['diff --git a/src/a.txt b/src/a.txt'])
         self.assertIn('+lane', text)
 
     def test_code_qa_retest(self):
@@ -141,7 +141,7 @@ class LanePromptTest(unittest.TestCase):
                 os.remove(os.path.join(self.impl, 'known-red.md'))
 
     def test_code_qa_of_a_small_task(self):
-        self.write('src/b.cs', 'small\n')
+        self.write('src/b.txt', 'small\n')
         self.commit_all('demo-1: b')
         git(self.repo, 'push', '-q', 'origin', 'impl/demo')
         tip = git(self.repo, 'rev-parse', 'HEAD')
@@ -154,7 +154,7 @@ class LanePromptTest(unittest.TestCase):
             'Output: %s/qa/code.md. Retro: %s/retros/qa-code.md.' % (self.impl, self.impl),
         ])
         with open(diff, encoding='utf-8') as fh:
-            self.assertEqual(re.findall(r'^diff --git .*$', fh.read(), re.M), ['diff --git a/src/b.cs b/src/b.cs'])
+            self.assertEqual(re.findall(r'^diff --git .*$', fh.read(), re.M), ['diff --git a/src/b.txt b/src/b.txt'])
 
     def test_remote_and_main_options(self):
         remote = os.path.join(self.tmp, 'remote.git')
@@ -165,7 +165,7 @@ class LanePromptTest(unittest.TestCase):
         trunk = git(self.repo, 'rev-parse', 'HEAD')
         git(self.repo, 'switch', '-q', 'impl/demo')
         git(self.repo, 'merge', '-q', '--ff-only', 'trunk')
-        self.write('src/b.cs', 'small\n')
+        self.write('src/b.txt', 'small\n')
         self.commit_all('demo-1: b')
         git(self.repo, 'push', '-q', 'up', 'impl/demo')
         tip = git(self.repo, 'rev-parse', 'HEAD')
@@ -173,7 +173,7 @@ class LanePromptTest(unittest.TestCase):
         out = self.prompt('code', '--qa', '--remote', 'up', '--main', 'trunk')
         self.assertEqual(out[2], 'Branch: impl/demo @ %s. Diff base: %s. Remote: up. Diff: %s.' % (tip, trunk, diff))
         with open(diff, encoding='utf-8') as fh:
-            self.assertEqual(re.findall(r'^diff --git .*$', fh.read(), re.M), ['diff --git a/src/b.cs b/src/b.cs'])
+            self.assertEqual(re.findall(r'^diff --git .*$', fh.read(), re.M), ['diff --git a/src/b.txt b/src/b.txt'])
         out = self.prompt('code', '--qa', '--remote', 'up')  # default main: the diff base is where main stands
         self.assertIn('Diff base: %s. Remote: up.' % self.base, out[2])
         out = self.prompt('final', '--qa', '--remote', 'up', '--main', 'trunk')

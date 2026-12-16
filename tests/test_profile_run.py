@@ -133,7 +133,7 @@ class ProfileRunTest(unittest.TestCase):
     def test_demo_fixture_suite(self):
         code, out = run(PROFILE_RUN, ROOT, 'suite', 'examples/demo', '--print')
         self.assertEqual(code, 0, out)
-        self.assertEqual(out, 'dotnet test --nologo -v q\n')
+        self.assertEqual(out, 'make test\n')
 
 
 if __name__ == '__main__':

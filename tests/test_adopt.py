@@ -78,8 +78,8 @@ class ChecarTest(unittest.TestCase):
         shutil.copytree(DEMO, repo)
         rel = '.claude/profile/implementation.md'
         self.edit(repo, rel, 'health: `curl -sf localhost:<port>/health` [inferred]\n', '')
-        self.edit(repo, rel, 'typecheck: `dotnet format --verify-no-changes`', 'typecheck: dotnet format --verify-no-changes')
-        self.edit(repo, rel, 'suite: `dotnet test --nologo -v q`', 'suite: `dotnet test --nologo -v q | tail -5`')
+        self.edit(repo, rel, 'typecheck: `make lint`', 'typecheck: make lint')
+        self.edit(repo, rel, 'suite: `make test`', 'suite: `make test | tail -5`')
         code, pares, itens = run(repo)
         self.assertEqual(code, 1)
         self.assertIn(('profile implementation', 'MISSING'), pares)
@@ -89,7 +89,7 @@ class ChecarTest(unittest.TestCase):
         _, _, itens = run(repo)
         self.assertNotIn('WARN', [s for s, _ in commands(itens)])
         # `—` is a valid value: a repo without that command
-        self.edit(repo, rel, 'typecheck: dotnet format --verify-no-changes', 'typecheck: —')
+        self.edit(repo, rel, 'typecheck: make lint', 'typecheck: —')
         self.edit(repo, rel, 'service: `', 'health: — [inferred]\nservice: `')
         _, _, itens = run(repo)
         self.assertEqual(commands(itens), [])

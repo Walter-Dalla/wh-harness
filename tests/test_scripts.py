@@ -27,7 +27,7 @@ Context: x.
 Owns: `src/*` (symbols apart). May touch the minimum of: `other/*`. Union: `union/*`.
 Pair: —.
 ## demo-1 · item · internal
-Item text that cites `lixo.cs` and May touch `qualquer/coisa` without counting.
+Item text that cites `junk.txt` and May touch `any/thing` without counting.
 """
 
 
@@ -71,32 +71,32 @@ class ScriptsTest(unittest.TestCase):
     # ---- scope.sh
 
     def test_scope_separates_owned_touchable_union_and_outside(self):
-        for f in ('src/a.cs', 'other/b.cs', 'union/c.txt', 'lixo.cs'):
+        for f in ('src/a.txt', 'other/b.txt', 'union/c.txt', 'junk.txt'):
             self.write(f)
         self.commit_all()
         code, out = run(SCOPE, self.repo, self.lane(), self.base)
         self.assertEqual(code, 1)
-        self.assertIn('OUTSIDE: lixo.cs', out)
-        self.assertIn('WARNING expected: other/b.cs', out)
-        self.assertNotIn('OUTSIDE: other/b.cs', out)
+        self.assertIn('OUTSIDE: junk.txt', out)
+        self.assertIn('WARNING expected: other/b.txt', out)
+        self.assertNotIn('OUTSIDE: other/b.txt', out)
         self.assertNotIn('union/c.txt', out)
-        self.assertNotIn('src/a.cs', out)
+        self.assertNotIn('src/a.txt', out)
 
     def test_scope_classify_prints_one_label_per_file(self):
-        for f in ('src/a.cs', 'other/b.cs', 'union/c.txt', 'lixo.cs'):
+        for f in ('src/a.txt', 'other/b.txt', 'union/c.txt', 'junk.txt'):
             self.write(f)
         self.commit_all()
         code, out = run(SCOPE, self.repo, '--classify', self.lane(), self.base)
         self.assertEqual(code, 0, out)
         self.assertEqual(sorted(out.splitlines()),
-                         ['MAY: other/b.cs', 'OUTSIDE: lixo.cs', 'OWN: src/a.cs', 'UNION: union/c.txt'])
+                         ['MAY: other/b.txt', 'OUTSIDE: junk.txt', 'OWN: src/a.txt', 'UNION: union/c.txt'])
         code, out = run(SCOPE, self.repo, '--classify', self.lane('# f\nOwns: nothing in backticks\n'), self.base)
         self.assertEqual(code, 2)
         self.assertIn('SCOPE FAILED', out)
 
     def test_scope_ok_when_everything_is_owned(self):
-        self.write('src/a.cs')
-        self.write('src/deep/b.cs')
+        self.write('src/a.txt')
+        self.write('src/deep/b.txt')
         self.commit_all()
         code, out = run(SCOPE, self.repo, self.lane(), self.base)
         self.assertEqual(code, 0, out)
@@ -218,13 +218,13 @@ class ScriptsTest(unittest.TestCase):
     # ---- merge_lane.sh
 
     def remote_with_lane(self):
-        """Bare remote with main and impl/demo-f1 (one commit on src/a.cs); the repo on impl/demo at the base."""
+        """Bare remote with main and impl/demo-f1 (one commit on src/a.txt); the repo on impl/demo at the base."""
         remote = os.path.join(self.tmp, 'remote.git')
         git(self.tmp, 'init', '-q', '--bare', '-b', 'main', remote)
         git(self.repo, 'remote', 'add', 'origin', remote)
         git(self.repo, 'push', '-q', 'origin', 'main')
         git(self.repo, 'switch', '-q', '-c', 'impl/demo-f1')
-        self.write('src/a.cs', 'lane\n')
+        self.write('src/a.txt', 'lane\n')
         self.commit_all('demo-1: a')
         git(self.repo, 'push', '-q', '-u', 'origin', 'impl/demo-f1')
         git(self.repo, 'switch', '-q', '-c', 'impl/demo', self.base)
@@ -243,7 +243,7 @@ class ScriptsTest(unittest.TestCase):
         self.assertIn('MERGED: f1 -> ', out)
         self.assertNotIn('MAIN MOVED', out)
         self.assertEqual(git(self.repo, 'log', '-1', '--format=%s'), 'impl: f1')
-        self.assertTrue(os.path.exists(os.path.join(self.repo, 'src', 'a.cs')))
+        self.assertTrue(os.path.exists(os.path.join(self.repo, 'src', 'a.txt')))
 
     def test_merge_lane_refuses_missing_lane_branch_and_dirty_worktree(self):
         self.remote_with_lane()
@@ -273,11 +273,11 @@ class ScriptsTest(unittest.TestCase):
 
     def test_merge_lane_conflict_exits_3_and_leaves_the_merge_in_progress(self):
         self.remote_with_lane()
-        self.write('src/a.cs', 'integration\n')
+        self.write('src/a.txt', 'integration\n')
         self.commit_all('other lane')
         code, out = run(MERGE, self.tmp, self.repo, 'demo', 'f1', 'origin')
         self.assertEqual(code, 3, out)
-        self.assertIn('MERGE CONFLICT: src/a.cs', out)
+        self.assertIn('MERGE CONFLICT: src/a.txt', out)
         self.assertTrue(os.path.exists(os.path.join(self.repo, '.git', 'MERGE_HEAD')))
 
     # ---- impl_env.sh
@@ -443,13 +443,13 @@ class ScriptsTest(unittest.TestCase):
         return p.returncode, p.stdout
 
     def test_acceptance_runs_lane_items_and_logs(self):
-        lane = self.lane('# f1 · demo\nOwns: `src/*`.\n## demo-1 · a · internal\nText. Acceptance: `test -f src/a.cs`.\n'
+        lane = self.lane('# f1 · demo\nOwns: `src/*`.\n## demo-1 · a · internal\nText. Acceptance: `test -f src/a.txt`.\n'
                          '## demo-2 · b · internal\nNo command here.\n## demo-3 · c · contract\nAcceptance: `false`.\n')
-        self.write('src/a.cs')
+        self.write('src/a.txt')
         logs = os.path.join(self.tmp, 'acceptance')
         code, out = self.accept(lane, self.repo, '--log', logs, '--lane', 'f1')
         self.assertEqual(code, 0, out)
-        self.assertIn('demo-1 · exit 0 · test -f src/a.cs', out)
+        self.assertIn('demo-1 · exit 0 · test -f src/a.txt', out)
         self.assertIn('demo-2 · no Acceptance command', out)
         self.assertIn('demo-3 · exit 1 · false', out)
         self.assertIn('ACCEPTANCE: 1 green, 1 red, 1 without command', out)
@@ -462,7 +462,7 @@ class ScriptsTest(unittest.TestCase):
 
     def test_acceptance_reads_plan_table_rows(self):
         plan = self.lane('# t\n| Id | Item | Files (symbol) | Type | Acceptance (command) |\n|---|---|---|---|---|\n'
-                         '| demo-1 | a | `src/a.cs` (`A`) | internal | `true` |\n| demo-2 | b | `src/b.cs` | contract | `exit 3` |\n')
+                         '| demo-1 | a | `src/a.txt` (`A`) | internal | `true` |\n| demo-2 | b | `src/b.txt` | contract | `exit 3` |\n')
         code, out = self.accept(plan, self.repo)
         self.assertEqual(code, 0, out)
         self.assertIn('demo-1 · exit 0 · true', out)
@@ -585,13 +585,13 @@ class ScriptsTest(unittest.TestCase):
         self.assertIn('OUTSIDE: fora.txt', out)
 
     def test_scope_without_union_or_touchable_lines(self):
-        self.write('src/a.cs')
+        self.write('src/a.txt')
         self.write('union/c.txt')
         self.commit_all()
         code, out = run(SCOPE, self.repo, self.lane('# f\nOwns: `src/*`.\n## i\n'), self.base)
         self.assertEqual(code, 1)
         self.assertIn('OUTSIDE: union/c.txt', out)
-        self.assertNotIn('src/a.cs', out)
+        self.assertNotIn('src/a.txt', out)
 
     # ---- intake.sh
 
@@ -873,13 +873,13 @@ class ScriptsTest(unittest.TestCase):
                          'May touch the minimum of: `other/*`.\n'
                          'Pair: the May touch of `pair/b.md`.\n'
                          '## demo-1 · item · internal\n')
-        for f in ('src/a.cs', 'rules/a.md', 'other/b.cs', 'pair/b.md'):
+        for f in ('src/a.txt', 'rules/a.md', 'other/b.txt', 'pair/b.md'):
             self.write(f)
         self.commit_all()
         code, out = run(SCOPE, self.repo, '--classify', lane, self.base)
         self.assertEqual(code, 0, out)
         self.assertEqual(sorted(out.splitlines()),
-                         ['MAY: other/b.cs', 'OUTSIDE: pair/b.md', 'OUTSIDE: rules/a.md', 'OWN: src/a.cs'])
+                         ['MAY: other/b.txt', 'OUTSIDE: pair/b.md', 'OUTSIDE: rules/a.md', 'OWN: src/a.txt'])
 
     def test_scope_names_an_outside_path_cited_below_the_header(self):
         lane = self.lane('# f · demo · wave W1\n'
@@ -889,7 +889,7 @@ class ScriptsTest(unittest.TestCase):
                          'Also edit `docs/guide.md`.\n'
                          '## Orchestrator note\n'
                          'And `notes/`.\n')
-        for f in ('src/a.cs', 'docs/guide.md', 'notes/n.md', 'rules/a.md', 'stray.txt'):
+        for f in ('src/a.txt', 'docs/guide.md', 'notes/n.md', 'rules/a.md', 'stray.txt'):
             self.write(f)
         self.commit_all()
         code, out = run(SCOPE, self.repo, lane, self.base)
