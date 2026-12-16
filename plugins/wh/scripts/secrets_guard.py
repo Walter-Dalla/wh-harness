@@ -15,8 +15,8 @@ Reads the event (`tool_name`, `tool_input`, `cwd`) from stdin. A deny is one JSO
   again on their inner text (the `bash` options that take an argument, `--rcfile`, `--init-file`, `-o`, `-O`, are
   stepped over before `-c`), as are the command substitutions the shell would run (backquotes, `$( … )` and
   `$(( … ))`, unquoted or double-quoted, and the process substitutions `<( … )` and `>( … )`; never inside single
-  quotes, a comment or a heredoc with a quoted delimiter; a `)` inside quotes, a heredoc body, a comment or a `case`
-  pattern does not close one), at most 3 levels deep.
+  quotes, a comment or a heredoc with a quoted delimiter; a `)` inside quotes, a parameter expansion `${ … }`, a
+  heredoc body, a comment or a `case` pattern does not close one), at most 3 levels deep.
   A text the parser cannot read (an empty word list for a non-empty text, or the depth limit) that holds `git` and
   later `commit` or `push` as whole words is scanned anyway in the event's `cwd` (a push: `HEAD --not --remotes`,
   every remote). `--no-verify` and its abbreviations from `--no-v` on (and `-n` on `commit`, also inside a cluster
@@ -301,9 +301,44 @@ def _word(text, j, word):
             and (end == len(text) or text[end] in WORD_EDGE))
 
 
+def _brace_end(text, j):
+    """The index after the `}` that closes the parameter expansion `${` at `text[j]`, or `len(text)`. A nested `${ … }`,
+    a `$( … )`, a quoted string and a backslash-escaped character inside it are stepped over whole, so their `}`
+    closes nothing."""
+    n, k = len(text), j + 2
+    while k < n:
+        c = text[k]
+        if c == '\\':
+            k += 2
+        elif c == "'":
+            end = text.find("'", k + 1)
+            k = n if end < 0 else end + 1
+        elif c == '"':
+            k += 1
+            while k < n and text[k] != '"':
+                if text[k] == '\\':
+                    k += 2
+                elif text.startswith('$(', k):
+                    k = _dollar_paren(text, k)[0]
+                elif text.startswith('${', k):
+                    k = _brace_end(text, k)
+                else:
+                    k += 1
+            k += 1
+        elif text.startswith('$(', k):
+            k = _dollar_paren(text, k)[0]
+        elif text.startswith('${', k):
+            k = _brace_end(text, k)
+        elif c == '}':
+            return k + 1
+        else:
+            k += 1
+    return n
+
+
 def _closing(text, j, arithmetic=False):
     """(index after the `)` that closes a substitution whose body starts at `j`, True), or (len(text), False).
-    Parentheses inside quotes or inside a heredoc body do not count. Inside an arithmetic, from a `((` (with or without
+    Parentheses inside quotes, inside a parameter expansion `${ … }` or inside a heredoc body do not count. Inside an arithmetic, from a `((` (with or without
     `$`) up to its matching `))`, or from a `$[` up to its matching `]`, a `<<` is a shift, not a heredoc;
     `arithmetic`: the body is one (`$(( … ))`). A here-string `<<<` is one token. Outside quotes and outside an
     arithmetic, a `#` that starts a word skips to the end of its line (a comment), and between an unquoted word `case`
@@ -322,6 +357,8 @@ def _closing(text, j, arithmetic=False):
             j += 1
         elif text.startswith('$(', j):
             j = _dollar_paren(text, j)[0]  # a nested substitution, quoted or not, as one unit
+        elif text.startswith('${', j):
+            j = _brace_end(text, j)  # a parameter expansion, quoted or not, as one unit: its `)` closes nothing
         elif double:
             j += 1
         elif c == "'":

@@ -35,5 +35,10 @@
   {"command": "echo \"$((cd /tmp) ; echo hi # a ) b\ngit commit --no-verify -m x)\"", "verdict": "deny", "why": "QA-guard-01: a comment inside a $(( that is no arithmetic"},
   {"command": "echo \"$(echo $((cd /tmp) ; case a in a) git commit --no-verify -m x;; esac))\"", "verdict": "deny", "why": "QA-guard-01: the case form nested unquoted in an outer $( )"},
   {"command": "echo \"$((1<<2)) $(( (1 + 2) * 3 ))\" && echo \"$(echo $((4 << 1)))\"", "verdict": "pass", "why": "QA-guard-01 control: real arithmetics, alone and nested, stay arithmetics"},
-  {"command": "echo \"$(echo $((1<<2)) # a ) b\ngit commit --no-verify -m x)\"", "verdict": "deny", "why": "QA-guard-01 control: a real arithmetic ends where its )) is, the comment after it still holds"}
+  {"command": "echo \"$(echo $((1<<2)) # a ) b\ngit commit --no-verify -m x)\"", "verdict": "deny", "why": "QA-guard-01 control: a real arithmetic ends where its )) is, the comment after it still holds"},
+  {"command": "echo \"$(echo ${x:-)} ; git commit --no-verify -m x)\"", "verdict": "deny", "why": "QA-final-02: a ) in a :- default of a parameter expansion does not close the substitution"},
+  {"command": "echo \"$(echo ${x#)} ; git commit --no-verify -m x)\"", "verdict": "deny", "why": "QA-final-02: a ) in a # pattern removal of a parameter expansion does not close the substitution"},
+  {"command": "echo \"$(echo \"${x:-\")\"}\" ; git commit --no-verify -m x)\"", "verdict": "deny", "why": "QA-final-02: a quoted ) inside a double-quoted parameter expansion"},
+  {"command": "echo \"$(echo ${x:-$(git commit --no-verify -m x)})\"", "verdict": "deny", "why": "QA-final-02 control: a substitution inside a parameter expansion is still read"},
+  {"command": "echo \"$(echo ${x:-)}) git commit --no-verify -m x\"", "verdict": "pass", "why": "QA-final-02 control: the substitution ends at the ) after the expansion, the rest is text"}
 ]
