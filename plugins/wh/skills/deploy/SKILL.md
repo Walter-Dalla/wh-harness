@@ -15,7 +15,7 @@ A deploy changes what users see: confirm before publishing, restarting or rollin
 
 ## 1. Preflight
 
-Profile § Preconditions, one by one: tree committed in the paths the profile names (ask before committing), daemons alive, registry reachable, templates and assets present. A failure here stops the deploy.
+Profile § Preconditions, one by one: tree committed in the paths the profile names (ask before committing), daemons alive, registry reachable, build prerequisites present. A failure here stops the deploy.
 
 **Done when every precondition of the profile passed with the command output read.**
 
