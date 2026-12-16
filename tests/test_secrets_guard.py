@@ -635,6 +635,26 @@ class GuardFilesTest(GuardCase):
                 self.assertIn('(password assignment)', self.reason(proc))
                 self.assertNotIn(v, proc.stdout + proc.stderr)
 
+    def test_stray_quote_before_a_password_value_is_a_known_limit(self):
+        """Known limit of docs/MANUAL.md § 3.6: a stray quote earlier on the line makes the value's first quote read
+        as closing that string, as in a `"Password: "` label, so the line is not reported. The characters are a
+        well-formed string and a bare word; a rule that reported them would report every such label."""
+        path, v = os.path.join(self.repo, 'conf.yml'), self.VALUE
+        # The known limit: a stray quote opened after a space, then the name and a value in the same quotes.
+        for line in ('desc: say "hi, ' + PW + ': "' + v + '"', "desc: say 'hi, " + PW + ": '" + v + "'"):
+            with self.subTest(line=line):
+                self.assertPass(self.write(path, line))
+        denied = [
+            "desc: don't set " + PW + ": '" + v + "'",  # a stray apostrophe inside a word opens no string
+            'desc: say "hi", ' + PW + ': "' + v + '"',  # a balanced string before
+            PW + ': "' + v + '"',  # the plain line
+        ]
+        for line in denied:
+            with self.subTest(line=line):
+                proc = self.write(path, line)
+                self.assertIn('(password assignment)', self.reason(proc))
+                self.assertNotIn(v, proc.stdout + proc.stderr)
+
 
 class GuardRangeTest(GuardCase):
     def setUp(self):
