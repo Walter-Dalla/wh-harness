@@ -280,8 +280,7 @@ class GuardBashTest(GuardCase):
         with open(os.path.join(ROOT, 'plugins', 'wh', 'hooks', 'hooks.json'), encoding='utf-8') as fh:
             hooks = json.load(fh)['hooks']
         self.assertIn('UserPromptSubmit', hooks)
-        (entry,) = hooks['PreToolUse']
-        self.assertEqual(entry['matcher'], 'Bash|Write|Edit|Read')
+        (entry,) = [e for e in hooks['PreToolUse'] if e['matcher'] == 'Bash|Write|Edit|Read']
         (hook,) = entry['hooks']
         self.assertEqual(hook['timeout'], 30)
         # PATH has git, python3 and the fake gitleaks only: the walk calls no external command (no dirname).
@@ -306,11 +305,11 @@ class GuardBashTest(GuardCase):
         os.makedirs(empty)
         deep = os.path.join(self.tmp, 'a', 'b', 'c')
         os.makedirs(deep)
-        for event in ('UserPromptSubmit', 'PreToolUse'):
-            command = hooks[event][0]['hooks'][0]['command']
+        self.assertLessEqual({'UserPromptSubmit', 'PreToolUse'}, set(hooks))
+        for event, command in [(e, h['command']) for e in hooks for entry in hooks[e] for h in entry['hooks']]:
             self.assertNotIn('dirname', command)
             for cwd in (deep, '/'):
-                with self.subTest(event=event, cwd=cwd):
+                with self.subTest(event=event, command=command, cwd=cwd):
                     proc = subprocess.run([bash, '-c', command], input='{}', cwd=cwd, timeout=5,
                                           env={'PATH': empty, 'CLAUDE_PLUGIN_ROOT': os.path.join(self.tmp, 'none')},
                                           stdout=subprocess.PIPE, stderr=subprocess.PIPE, universal_newlines=True)

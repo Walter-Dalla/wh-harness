@@ -270,5 +270,26 @@ class GuardBashTest(GuardCase):
         self.assertPass(self.bash(['cat', 'main.aa']))
 
 
+class GuardHooksTest(GuardCase):
+    def test_hooks_json_calls_the_guard_only_below_a_profile(self):
+        with open(os.path.join(ROOT, 'plugins', 'wh', 'hooks', 'hooks.json'), encoding='utf-8') as fh:
+            entry = json.load(fh)['hooks']['PreToolUse'][1]
+        self.assertEqual(entry['matcher'], 'Read|Grep|Bash|mcp__.*codegraph.*')
+        self.assertRegex(EXPLORE, entry['matcher'])
+        (hook,) = entry['hooks']
+        self.assertEqual((hook['type'], hook['timeout']), ('command', 5))
+        deep = os.path.join(self.repo, 'src', 'core')
+        env = dict(self.env, CLAUDE_PLUGIN_ROOT=os.path.join(ROOT, 'plugins', 'wh'))
+
+        def run():
+            return subprocess.run(['bash', '-c', hook['command']], input=self.event('Read', {'file_path': 'main.aa'}),
+                                  env=env, cwd=deep, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
+                                  universal_newlines=True, timeout=20)
+
+        self.assertDeny(run(), 'main.aa is indexed (alpha)')
+        shutil.rmtree(os.path.join(self.repo, '.claude'))
+        self.assertPass(run())
+
+
 if __name__ == '__main__':
     unittest.main()
