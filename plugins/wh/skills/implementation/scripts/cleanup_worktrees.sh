@@ -5,9 +5,16 @@
 #
 # A worktree belongs to the run when its branch is `impl/<slug>-*`, or `worktree-agent-*` with a HEAD that is a
 # commit of `<main>..impl/<slug>`. The integration worktree (branch `impl/<slug>`) only goes with --integration
-# (after the push and the PR). Every other worktree stays and is listed as `KEPT`. For each one of the run: local
-# changes become a commit `wip: <branch>` on its branch; then `git worktree remove`, `git branch -D` of a
-# `worktree-agent-*` branch (the `impl/…` branches stay), and `git worktree prune` at the end.
+# (after the push and the PR). For each one of the run: local changes become a commit `wip: <branch>` on its branch;
+# then `git worktree remove`, `git branch -D` of a `worktree-agent-*` branch (the `impl/…` branches stay), and
+# `git worktree prune` at the end.
+# A worktree that is not the run's is removed (`git worktree remove`, no --force; its branch stays) when it is clean
+# and merged: it has a branch, not `impl/*`, `worktree-agent-*` or `quick/*` (a flow's, with its own cleanup); it is
+# not locked; `git status --porcelain` is empty; its HEAD is an ancestor of <main> and not a commit of
+# `git rev-list --first-parent <main>` (a branch created from <main> with no commit of its own, or fast-forwarded,
+# stays). Line: `REMOVED: <wt> (<branch>) · clean, merged into <main>` (--dry-run: `WOULD REMOVE: …`), counted in
+# `CLEANUP OK`. Every other one is `KEPT: <wt> (<branch or detached>)`, followed by the first that applies:
+# ` · local changes`; ` · <n> commit(s) in neither <main> nor a remote`; ` · pushed, not merged into <main>`.
 set -u
 
 [ $# -ge 2 ] || { echo "CLEANUP FAILED: usage: cleanup_worktrees.sh <root> <slug> [--main <branch>] [--integration] [--dry-run]"; exit 2; }
@@ -28,7 +35,40 @@ has_integration=0
 g show-ref --verify --quiet "refs/heads/impl/$slug" && has_integration=1
 
 removed=0
-wt=''; head=''; branch=''
+wt=''; head=''; branch=''; locked=0
+mainline=$(g rev-list --first-parent "$main" 2>/dev/null)
+# A worktree that is not the run's: removed when clean and merged off the first-parent line of <main>, else KEPT
+# with what it holds.
+other() {
+  local short=$1 dirty=2 merged=0 flow=0 note='' count status
+  # dirty: 0 clean, 1 local changes, 2 status unreadable (a missing folder: kept, nothing said).
+  if status=$(git -C "$wt" status --porcelain 2>/dev/null); then
+    if [ -z "$status" ]; then dirty=0; else dirty=1; fi
+  fi
+  [ -n "$head" ] && g merge-base --is-ancestor "$head" "$main" 2>/dev/null && merged=1
+  case $short in impl/*|worktree-agent-*|quick/*) flow=1 ;; esac
+  if [ -n "$short" ] && [ "$flow" = 0 ] && [ "$locked" = 0 ] && [ "$dirty" = 0 ] && [ "$merged" = 1 ] \
+     && ! printf '%s\n' "$mainline" | grep -qxF "$head"; then
+    if [ "$dry" = 1 ]; then echo "WOULD REMOVE: $wt ($short) · clean, merged into $main"; return 0; fi
+    if g worktree remove "$wt" 2>/dev/null; then
+      echo "REMOVED: $wt ($short) · clean, merged into $main"; removed=$((removed + 1))
+    else
+      echo "CLEANUP WARNING: could not remove $wt"
+    fi
+    return 0
+  fi
+  if [ "$dirty" = 1 ]; then
+    note=' · local changes'
+  elif [ "$dirty" = 0 ] && [ -n "$head" ]; then
+    count=$(g rev-list --count "$head" --not "$main" --remotes 2>/dev/null) || count=0
+    if [ "$count" -gt 0 ]; then
+      note=" · $count commit(s) in neither $main nor a remote"
+    elif [ "$merged" = 0 ]; then
+      note=" · pushed, not merged into $main"
+    fi
+  fi
+  echo "KEPT: $wt (${short:-detached})$note"
+}
 flush() {
   [ -n "$wt" ] || return 0
   [ "$wt" != "$root" ] || return 0
@@ -41,7 +81,7 @@ flush() {
       if [ "$has_integration" = 1 ] && g merge-base --is-ancestor "$head" "impl/$slug" 2>/dev/null \
          && ! g merge-base --is-ancestor "$head" "$main" 2>/dev/null; then mine=1; fi ;;
   esac
-  if [ "$mine" != 1 ]; then echo "KEPT: $wt (${short:-detached})"; return 0; fi
+  if [ "$mine" != 1 ]; then other "$short"; return 0; fi
   if [ "$dry" = 1 ]; then echo "WOULD REMOVE: $wt ($short)"; return 0; fi
   if [ -n "$(git -C "$wt" status --porcelain 2>/dev/null)" ]; then
     if [ -z "$short" ]; then git -C "$wt" switch -q -c "wt/$(basename "$wt")"; short="wt/$(basename "$wt")"; fi
@@ -57,9 +97,10 @@ flush() {
 }
 while IFS= read -r line; do
   case $line in
-    "worktree "*) flush; wt=${line#worktree }; head=''; branch='' ;;
+    "worktree "*) flush; wt=${line#worktree }; head=''; branch=''; locked=0 ;;
     "HEAD "*) head=${line#HEAD } ;;
     "branch "*) branch=${line#branch } ;;
+    locked|"locked "*) locked=1 ;;
     "") ;;
   esac
 done < <(g worktree list --porcelain)

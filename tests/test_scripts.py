@@ -961,6 +961,136 @@ class ScriptsTest(unittest.TestCase):
         self.assertEqual(code, 1, out)
         self.assertEqual(out, 'INTAKE FAILED: no open pending file in %s that is not blocked\n' % pend)
 
+    def test_intake_prints_large_above_fifteen_files(self):
+        intake = os.path.join(SCRIPTS, 'intake.sh')
+        for n in range(1, 16):
+            self.write('pending/P-%03d-item.md' % n, '---\nid: P-%03d\nstatus: open\n---\n' % n)
+        code, out = run(intake, self.tmp, self.repo)
+        self.assertEqual(code, 0, out)
+        self.assertNotIn('LARGE=', out)  # 15 files: not large
+
+        self.write('pending/P-016-item.md', '---\nid: P-016\nstatus: open\n---\n')
+        code, out = run(intake, self.tmp, self.repo)
+        self.assertEqual(code, 0, out)
+        lines = out.splitlines()
+        self.assertEqual(lines[-2:], ['LARGE=16', 'INTAKE OK'])
+        self.assertEqual(len([l for l in lines if l.startswith('PENDING=')][0].split()), 16)  # still every file
+
+        code, out = run(intake, self.tmp, self.repo, 'all')  # an "all" word is the no-argument call
+        self.assertIn('LARGE=16\n', out)
+
+        code, out = run(intake, self.tmp, self.repo, *('P-%03d' % n for n in range(1, 17)))
+        self.assertEqual(code, 0, out)
+        self.assertIn('INTAKE=file\n', out)
+        self.assertNotIn('LARGE=', out)  # named by id: no line
+
+        for n in (17, 18):
+            self.write('pending/P-%03d-item.md' % n, '---\nid: P-%03d\nstatus: open\nblocked: the owner\n---\n' % n)
+        code, out = run(intake, self.tmp, self.repo)
+        self.assertEqual(code, 0, out)
+        lines = out.splitlines()
+        self.assertTrue(lines[-3].startswith('BLOCKED='), out)
+        self.assertEqual(lines[-2:], ['LARGE=16', 'INTAKE OK'])  # the taken files only
+
+    def test_impl_env_names_the_changed_paths_and_drops_the_base_pull_request(self):
+        self.bare_remote()
+        for n in range(1, 13):
+            self.write('dirty-%02d.txt' % n)
+        code, out = run(ENV, self.repo, 'demo', '--no-pull', PATH='/usr/bin:/bin')
+        self.assertEqual(code, 1, out)
+        lines = out.splitlines()
+        self.assertEqual(lines[0], 'ENV FAILED: clone has local changes (git status)')
+        self.assertEqual(lines[1:11], ['?? dirty-%02d.txt' % n for n in range(1, 11)])
+        self.assertEqual(lines[11:], ['… 2 more'])
+        self.assertFalse(os.path.exists(os.path.join(self.repo, '.impl')))
+        for n in range(1, 13):
+            os.remove(os.path.join(self.repo, 'dirty-%02d.txt' % n))
+
+        git(self.repo, 'switch', '-q', '-c', 'impl/base')
+        git(self.repo, 'push', '-q', 'origin', 'impl/base')
+        bindir = os.path.join(self.tmp, 'bin')
+        os.makedirs(bindir)
+        fake = os.path.join(bindir, 'gh')
+        with open(fake, 'w', encoding='utf-8') as fh:
+            fh.write('#!/usr/bin/env bash\n'
+                     '[ "$1 $2" = "repo view" ] && exit 0\n'
+                     'if [ "$1 $2" = "pr list" ]; then printf \'7 impl/base\\n9 impl/other\\n\'; exit 0; fi\n'
+                     'exit 1\n')
+        os.chmod(fake, 0o755)
+        code, out = run(ENV, self.repo, 'demo', '--no-pull', '--main', 'impl/base', PATH=bindir + ':/usr/bin:/bin')
+        self.assertEqual(code, 0, out)
+        self.assertEqual([l for l in out.splitlines() if l.startswith('OPEN_PR=')], ['OPEN_PR=9 impl/other'])
+
+    def test_cleanup_worktrees_says_what_a_kept_worktree_holds_and_removes_a_merged_one(self):
+        def worktree(name, start='main'):
+            path = os.path.join(self.tmp, name)
+            git(self.repo, 'worktree', 'add', '-q', '-b', name, path, start)
+            return path
+
+        def commit_in(path, name):
+            with open(os.path.join(path, name + '.txt'), 'w') as fh:
+                fh.write(name)
+            git(path, 'add', '-A')
+            git(path, 'commit', '-q', '-m', name)
+
+        merged = worktree('merged')  # side branch merged with --no-ff: removed
+        commit_in(merged, 'merged')
+        git(self.repo, 'merge', '-q', '--no-ff', 'merged', '-m', 'merge merged')
+        locked = worktree('locked')  # the same, locked: kept
+        commit_in(locked, 'locked')
+        git(self.repo, 'merge', '-q', '--no-ff', 'locked', '-m', 'merge locked')
+        git(self.repo, 'worktree', 'lock', locked)
+        fresh = worktree('fresh')  # created from main with no commit, main moves on: kept
+        ff = worktree('ff')  # merged by fast-forward: on the first-parent line, kept
+        commit_in(ff, 'ff')
+        git(self.repo, 'merge', '-q', '--ff-only', 'ff')
+        local = worktree('local')  # a commit of its own, nowhere else: kept
+        commit_in(local, 'local')
+        untracked = worktree('untracked')  # merged, with an untracked file: kept
+        commit_in(untracked, 'untracked')
+        git(self.repo, 'merge', '-q', '--no-ff', 'untracked', '-m', 'merge untracked')
+        with open(os.path.join(untracked, 'new.txt'), 'w') as fh:
+            fh.write('x')
+        remote = os.path.join(self.tmp, 'remote.git')  # pushed and not merged: kept
+        git(self.tmp, 'init', '-q', '--bare', remote)
+        git(self.repo, 'remote', 'add', 'origin', remote)
+        pushed = worktree('pushed')
+        commit_in(pushed, 'pushed')
+        git(self.repo, 'push', '-q', 'origin', 'pushed')
+        detached = os.path.join(self.tmp, 'detached')
+        git(self.repo, 'worktree', 'add', '-q', '--detach', detached, 'merged')
+        commit_in(self.repo, 'main-moves')  # main moves on past fresh
+
+        kept = ['KEPT: %s (locked)' % locked,
+                'KEPT: %s (fresh)' % fresh,
+                'KEPT: %s (ff)' % ff,
+                'KEPT: %s (local) · 1 commit(s) in neither main nor a remote' % local,
+                'KEPT: %s (untracked) · local changes' % untracked,
+                'KEPT: %s (pushed) · pushed, not merged into main' % pushed,
+                'KEPT: %s (detached)' % detached]
+        code, out = run(CLEANUP, self.tmp, self.repo, 'demo', '--dry-run')
+        self.assertEqual(code, 0, out)
+        lines = out.splitlines()
+        self.assertIn('WOULD REMOVE: %s (merged) · clean, merged into main' % merged, lines)
+        for line in kept:
+            self.assertIn(line, lines)
+        self.assertEqual(lines[-1], 'CLEANUP OK: 0 worktree(s) removed')
+        self.assertTrue(os.path.isdir(merged))
+
+        code, out = run(CLEANUP, self.tmp, self.repo, 'demo')
+        self.assertEqual(code, 0, out)
+        lines = out.splitlines()
+        self.assertIn('REMOVED: %s (merged) · clean, merged into main' % merged, lines)
+        for line in kept:
+            self.assertIn(line, lines)
+        self.assertEqual(lines[-1], 'CLEANUP OK: 1 worktree(s) removed')
+        self.assertFalse(os.path.exists(merged))
+        self.assertEqual(git(self.repo, 'branch', '--list', 'merged'), 'merged')  # the branch stays
+        for path in (locked, fresh, ff, local, untracked, pushed, detached):
+            self.assertTrue(os.path.isdir(path), path)
+        porcelain = git(self.repo, 'worktree', 'list', '--porcelain').splitlines()
+        self.assertTrue([l for l in porcelain if l == 'locked' or l.startswith('locked ')], porcelain)  # never unlocked
+
 
 if __name__ == '__main__':
     unittest.main()

@@ -14,8 +14,10 @@
 # and behind with no worktree = `ENV FAILED` (the owner says which). AHEAD= and BEHIND= are the counts against
 # <main> after that. The same facts are written to .impl/<slug>/env, which lane_prompt.sh reads.
 # With PR_MODE=github, one `OPEN_PR=<number> <head branch>` line right after PR_MODE= per open pull request whose
-# head starts with impl/, other than the one of this run (head impl/<slug>); none, or a failing `gh pr list` = no
-# line.
+# head starts with impl/, other than the one of this run (head impl/<slug>) and the one of its base (head <main>,
+# a run stacked on that branch); none, or a failing `gh pr list` = no line.
+# Local changes: the `ENV FAILED: clone has local changes (git status)` line is followed by the first 10 lines of
+# `git status --short` and, when there are more, a last line `… <k> more`.
 # --pull-only: the same checks and `git pull --ff-only`, then ROOT=, MAIN=, REMOTE=, BASE= and `PULL OK`; nothing
 # else is changed (no exclude line, no .impl/, no worktree, no gh, no codegraph).
 set -u
@@ -46,7 +48,11 @@ root=$(git rev-parse --show-toplevel 2>/dev/null) || fail "not inside a git repo
 branch=$(git branch --show-current)
 [ -n "$branch" ] || fail "clone is on a detached HEAD, not $main"
 [ "$branch" = "$main" ] || fail "clone is on '$branch', not $main (never switch it; if the owner names '$branch' as the base of this run, pass --main $branch to every impl_env.sh call)"
-[ -z "$(git status --porcelain)" ] || fail "clone has local changes (git status)"
+if [ -n "$(git status --porcelain)" ]; then
+  echo "ENV FAILED: clone has local changes (git status)"
+  git status --short | awk 'NR <= 10 { print; next } { more++ } END { if (more) print "… " more " more" }'
+  exit 1
+fi
 git ls-remote --exit-code --heads "$remote" "$main" >/dev/null 2>&1
 case $? in
   0) ;;
@@ -106,7 +112,7 @@ open_prs=
 if [ "$pr_mode" = github ]; then
   open_prs=$(gh pr list --state open --limit 100 --json number,headRefName \
     --jq '.[] | select(.headRefName | startswith("impl/")) | "\(.number) \(.headRefName)"' 2>/dev/null) || open_prs=
-  open_prs=$(printf '%s\n' "$open_prs" | awk -v own="impl/$slug" '$2 != own')
+  open_prs=$(printf '%s\n' "$open_prs" | awk -v own="impl/$slug" -v base="$main" '$2 != own && $2 != base')
 fi
 
 codegraph=absent
