@@ -19,8 +19,8 @@ health: `<command that exits 0 when the service on <port> answers>`
 The `build` key of § Commands (no new warning = green). The verdict is this command's exit code: no pipe.
 
 ## Tests
-Area: `<command with <filter>>` (e.g. `dotnet test X --filter "FullyQualifiedName~<filter>"`, `npm test -- <filter>`, `pytest -k <filter>`).
-Suite: the `suite` key of § Commands (e.g. `dotnet test --nologo -v q`, `pytest -q`, `python3 -m unittest -q`). The verdict is this command's exit code: no pipe (`| grep` and `| tail` return the filter's exit). Filter only to read a long output, on a separate line: `<command> 2>&1 | tail -30`.
+Area: `<command with <filter>>` (e.g. `npm test -- <filter>`, `pytest -k <filter>`, `go test -run <filter>`).
+Suite: the `suite` key of § Commands (e.g. `npm test`, `pytest -q`, `go test ./...`). The verdict is this command's exit code: no pipe (`| grep` and `| tail` return the filter's exit). Filter only to read a long output, on a separate line: `<command> 2>&1 | tail -30`.
 Acceptance of an item = the area test that only goes green with the item done (refactor: the area suite, green before and after); a new test when there is none. Clock and randomness injected where the repo injects them.
 
 ## Checks

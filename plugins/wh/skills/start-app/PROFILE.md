@@ -18,8 +18,8 @@ Docker or another way to bring up the same app (command, minimal `.env`, health,
 Databases, volumes and state files of the owner (path), what `stop` deletes, what a `down -v` would delete (confirmation), disposable state for manual testing (`--db <file>`, temporary folder).
 
 ## Dev credentials
-Development player/user, optional variables (social login), Swagger or local admin console.
+Development user, optional variables (social login), API explorer or local admin console.
 
 ## Signals
-Symptom → cause → action, one per line: `bin/` locked by a live process, port in use, lockfile changed (`install` first).
+Symptom → cause → action, one per line: build output locked by a live process, port in use, lockfile changed (`install` first).
 ```

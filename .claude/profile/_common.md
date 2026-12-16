@@ -14,7 +14,7 @@ Main branch: `main`. PR remote: `origin` (GitHub `Walter-Dalla/wh-harness`) [git
 
 ## Navigation
 `.codegraph/` at the root indexes the Python scripts (`plugins/wh/scripts/`, `plugins/wh/skills/*/scripts/`, `tests/`): `codegraph explore "<symbols or question>"`; `codegraph sync .` after editing [~/.claude/CLAUDE.md]. Skills, agents and docs are Markdown: `grep`/`Read` [owner].
-Agent and integration worktrees have no `.codegraph/` (gitignored): query the clone's index with `codegraph explore -p <root> "…"` (Python files equal at the base) [retro: enricher, scripts]
+Agent and integration worktrees have no `.codegraph/` (gitignored): query the clone's index with `codegraph explore -p <root> "…"` (Python files equal at the base) [retro: enricher, scripts]; a file the branch changed shows its old source there: read it in the worktree [retro: qa-final-retest]
 
 ## Docs
 `CLAUDE.md` — map and rules (English only; skill = procedure, profile = facts; version bump on skill/hook change) [CLAUDE.md]
@@ -22,7 +22,7 @@ Agent and integration worktrees have no `.codegraph/` (gitignored): query the cl
 `README.md` — short overview [CLAUDE.md]
 `pending/` — owner's open items, one file per item, gitignored (format: `plugins/wh/skills/implementation/PENDING.md`) [owner]
 `retro/` — retros saved by `/wh:retro`, one timestamped file each, gitignored [owner]
-`docs/testes/` — test-drive reports [owner]
+`docs/test-drives/` — test-drive reports [owner]
 
 ## Secrets
 — (the repository has no development secret: no service, no `.env`; tests build credential-shaped fixtures by concatenation) [inferred: no `.env`, no service in the tree]

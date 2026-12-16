@@ -57,7 +57,7 @@ Without `rtk` on the PATH: raw output; the profile's filters remain mandatory.
 
 ### CodeGraph (`codegraph` on the PATH)
 
-Repo with `.codegraph/`: in the worktree, `codegraph init -y .` once before editing (to verify: in a large repo, copying the clone's `.codegraph/` and running `codegraph sync .` may be cheaper than reindexing per lane); in the clone, `codegraph sync .`. `codegraph explore -p . "<symbols or question>"` before claiming anything about indexed code, output treated as read; `codegraph sync .` after editing. `grep`/`Read` for what the index does not cover (`_common § Navigation`) and for every repo without an index.
+Repo with `.codegraph/`: in the worktree, `codegraph init -y .` once before editing (to verify: in a large repo, copying the clone's `.codegraph/` and running `codegraph sync .` may be cheaper than reindexing per lane); in the clone, `codegraph sync .`. `codegraph explore -p . "<symbols or question>"` before claiming anything about indexed code, output treated as read; `codegraph sync .` after editing. `grep`/`Read` for what the index does not cover (`_common § Navigation`) and for every repo without an index. With the plugin's guard (`codegraph_guard.py`), a `Read`, `Grep` or Bash reader (`cat`, `sed`, `grep`…) on an indexed file is refused until the index was queried in this agent, then passes for ten minutes: a refused call is reissued after one `codegraph explore`.
 
 ## States
 

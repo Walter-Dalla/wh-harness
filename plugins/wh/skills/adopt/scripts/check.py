@@ -27,9 +27,10 @@ CITE = re.compile(r'(profile|Profile|_common)`?\s+§\s+')
 CHAIN = re.compile(r'(?:\s*\([^)]*\))?\s*(?:,|and|or)\s+§\s+')
 MARKETPLACE, PLUGIN_ID = 'wh-harness', 'wh@wh-harness'
 STALE_DAYS = 30  # a github or git marketplace copy older than this warns
-CONTEXT_KEYS = {'glossario', 'features', 'indice_features', 'codegraph', 'class_name_globs', 'max_features',
-                'max_termos', 'max_simbolos', 'max_interage', 'min_score', 'min_prompt', 'max_chars', 'idioma',
-                'secoes'}
+CONTEXT_KEYS = {'glossary', 'features', 'feature_index', 'codegraph', 'declarations', 'max_features', 'max_terms',
+                'max_symbols', 'max_interactions', 'min_score', 'min_prompt', 'max_chars', 'language', 'sections'}
+REPLACED_KEYS = {'class_name_globs': 'declarations (a list of {glob, regex})'}  # known, but no longer read
+OLD_ITEMS = {'glossario': 'glossary', 'indice_features': 'feature_index'}  # item names an accepted entry may still use
 NO_PROFILE = {'profile', 'retro', 'adopt', 'quick', 'pending', 'plan', 'secrets-audit'}
 OLD_SKILLS = {'adotar': 'adopt', 'limpeza': 'cleanup', 'perfil': 'profile'}
 AGENTS_DIR = os.path.join('.claude', 'agents')
@@ -124,10 +125,11 @@ class Check:
         self.root, self.plugin = root, plugin
         self.items = []
         self._names = None
+        self._extensions = None
         self._readers = None
 
     def add(self, state, item, detail=''):
-        self.items.append({'estado': state, 'item': item, 'detalhe': detail})
+        self.items.append({'state': state, 'item': item, 'detail': detail})
 
     def p(self, *parts):
         return os.path.join(self.root, *parts)
@@ -266,6 +268,14 @@ class Check:
             if os.path.isdir(self.p('.claude', 'skills', old)):
                 self.add('WARN', 'old skill', '.claude/skills/%s is the old name of /wh:%s: facts into the profile, then git rm -r' % (old, new))
 
+    def hook(self):
+        """The prompt-graph module of the plugin: the one reading of context.json, old keys included."""
+        path = os.path.join(self.plugin, 'scripts')
+        if path not in sys.path:
+            sys.path.insert(0, path)
+        import prompt_graph
+        return prompt_graph
+
     def context(self):
         path = self.p(PROFILE_DIR, 'context.json')
         text = read(path)
@@ -277,30 +287,49 @@ class Check:
         except ValueError as exc:
             self.add('MISSING', 'context.json', 'invalid JSON: %s' % exc)
             return
-        unknown = sorted(set(cfg) - CONTEXT_KEYS)
+        try:
+            pg = self.hook()
+        except ImportError as exc:
+            self.add('WARN', 'graph', 'did not build: %s' % exc)
+            return
+        old = dict(pg.LEGACY['top'], **REPLACED_KEYS)
+        unknown = sorted(set(cfg) - CONTEXT_KEYS - set(old))
         if unknown:
             self.add('WARN', 'context.json', 'unknown keys: ' + ', '.join(unknown))
+        deprecated = ['%s → %s' % (k, old[k]) for k in cfg if k in old]
+        for name in ('secoes', 'sections'):
+            if isinstance(cfg.get(name), dict):
+                deprecated += ['%s.%s → sections.%s' % (name, k, new) for k, new in pg.LEGACY['sections'].items() if k in cfg[name]]
+        if deprecated:
+            self.add('WARN', 'context.json', 'deprecated keys: ' + ', '.join(sorted(deprecated)))
+        cfg = pg.current_keys(cfg)
+        self.declarations(cfg.get('declarations'))
         self.add('OK', 'context.json')
-        sources = {'glossario': 'docs/GLOSSARIO.md', 'features': 'docs/features', 'indice_features': 'docs/features/README.md',
-                   'codegraph': '.codegraph/codegraph.db'}
-        gives = {'glossario': 'terms', 'features': 'features', 'indice_features': 'index keywords', 'codegraph': 'file:line'}
-        for key, default in sources.items():
-            rel = cfg.get(key, default)
+        defaults = dict(pg.DEFAULTS, glossary=pg.default_glossary(self.root))
+        gives = {'glossary': 'terms', 'features': 'features', 'feature_index': 'index keywords', 'codegraph': 'file:line'}
+        for key, what in gives.items():
+            rel = cfg.get(key, defaults[key])
             if os.path.exists(self.p(rel)):
                 self.add('OK', key, rel)
             else:
                 level = 'WARN' if key == 'codegraph' else 'MISSING'
-                self.add(level, key, '%s absent (without it the hook has no %s)' % (rel, gives[key]))
-        self.graph()
+                self.add(level, key, '%s absent (without it the hook has no %s)' % (rel, what))
+        self.graph(pg)
 
-    def graph(self):
-        sys.path.insert(0, os.path.join(self.plugin, 'scripts'))
+    def declarations(self, entries):
+        """The hook skips a declaration whose regex does not compile: said here, where the owner reads it."""
+        for i, entry in enumerate(entries if isinstance(entries, list) else []):
+            if isinstance(entry, dict) and isinstance(entry.get('regex'), str):
+                try:
+                    re.compile(entry['regex'], re.M)
+                except (re.error, OverflowError):
+                    self.add('WARN', 'context.json', 'declarations[%d]: invalid regex' % i)
+
+    def graph(self, pg):
         try:
-            import prompt_graph as pg  # noqa: E402
-            cfg = pg.load_cfg(self.root)
-            g = pg.build_graph(self.root, cfg)
+            g = pg.build_graph(self.root, pg.load_cfg(self.root))
             self.add('OK' if g['index'] else 'WARN', 'graph', '%d keys, %d features, %d terms, %d symbols' % (
-                len(g['index']), len(g['features']), len(g['glossario']), len(g['simbolos'])))
+                len(g['index']), len(g['features']), len(g['glossary']), len(g['symbols'])))
         except Exception as exc:  # the diagnosis never aborts
             self.add('WARN', 'graph', 'did not build: %s' % exc)
 
@@ -521,6 +550,12 @@ class Check:
             self._names = names
         return self._names
 
+    def extensions(self):
+        """The extensions (`.py`) of those file names, built once; a dotfile (`.env`) has none."""
+        if self._extensions is None:
+            self._extensions = {os.path.splitext(name)[1] for name in self.basenames()} - {'', '.'}
+        return self._extensions
+
     def links(self):
         """Every path cited in backticks by the map, the profiles and context.json exists (adopt § 6.3)."""
         files = [self.p(n) for n in ('CLAUDE.md', 'AGENTS.md')] + sorted(glob.glob(self.p(PROFILE_DIR, '*.md')))
@@ -535,10 +570,10 @@ class Check:
             for tok in words:
                 if not tok or re.search(r'[\'"^]', tok) or not balanced(tok):  # shell or regex text
                     continue
-                ext = re.search(r'\.(md|json|ya?ml|toml|sh|py|cs|ts|js|csproj|sln)$', tok)
+                ext = os.path.splitext(tok)[1] in self.extensions()
                 if not re.search(r'[/\\]', tok) and not ext or re.search(r'[<>*$§{}|…]|^https?:|^[-./~]', tok):
                     continue
-                # a slash word with no listed extension (`yes/no`, `3/4`, `owner/repo`) is a path only from a root entry
+                # a slash word with no extension of a known file (`yes/no`, `3/4`, `owner/repo`) is a path only from a root entry
                 if not ext and not os.path.exists(self.p(re.split(r'[/\\]', tok)[0])):
                     continue
                 if tok.strip('/') in ('pending', 'retro'):  # local to the clone (gitignored): absent in a fresh one
@@ -548,10 +583,10 @@ class Check:
                     bad.append('%s → %s' % (os.path.relpath(path, self.root), tok))
         cfg_path = self.p(PROFILE_DIR, 'context.json')
         try:
-            cfg = json.loads(read(cfg_path) or '{}')
-        except ValueError:
+            cfg = self.hook().current_keys(json.loads(read(cfg_path) or '{}'))
+        except (ValueError, ImportError):
             cfg = {}
-        for key in ('glossario', 'features', 'indice_features'):
+        for key in ('glossary', 'features', 'feature_index'):
             if key in cfg and not os.path.exists(self.p(cfg[key])):
                 bad.append('context.json → %s' % cfg[key])
         if bad:
@@ -619,11 +654,12 @@ class Check:
         unmatched = []
         for entry in entries:
             # an ACCEPTED line still counts as matched: two entries may name the same line
-            hits = [it for it in self.items if it['estado'] in ('WARN', 'MISSING', 'ACCEPTED') and isinstance(entry, str) and (
-                it['item'] == entry or (': ' in entry and it['item'] == entry.split(': ', 1)[0]
-                                        and it['detalhe'].startswith(entry.split(': ', 1)[1])))]
+            name, _, start = entry.partition(': ') if isinstance(entry, str) else (None, '', '')
+            name = OLD_ITEMS.get(name, name)
+            hits = [it for it in self.items if it['state'] in ('WARN', 'MISSING', 'ACCEPTED')
+                    and it['item'] == name and it['detail'].startswith(start)]
             for it in hits:
-                it['estado'] = 'ACCEPTED'
+                it['state'] = 'ACCEPTED'
             if not hits:
                 unmatched.append(entry if isinstance(entry, str) else json.dumps(entry))
         for entry in unmatched:
@@ -640,11 +676,11 @@ def main(argv):
         json.dump(items, sys.stdout, ensure_ascii=False, indent=1)
     else:
         for it in items:
-            print('%-8s  %-22s %s' % (it['estado'], it['item'], it['detalhe']))
-        count = lambda state: sum(1 for it in items if it['estado'] == state)  # noqa: E731
+            print('%-8s  %-22s %s' % (it['state'], it['item'], it['detail']))
+        count = lambda state: sum(1 for it in items if it['state'] == state)  # noqa: E731
         accepted = ', %d ACCEPTED' % count('ACCEPTED') if count('ACCEPTED') else ''
         print('%d MISSING, %d OUTDATED, %d WARN%s' % (count('MISSING'), count('OUTDATED'), count('WARN'), accepted))
-    return 1 if any(it['estado'] in ('MISSING', 'OUTDATED') for it in items) else 0
+    return 1 if any(it['state'] in ('MISSING', 'OUTDATED') for it in items) else 0
 
 
 if __name__ == '__main__':

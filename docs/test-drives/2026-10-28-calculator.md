@@ -1,4 +1,4 @@
-# Test drive · calculadora · 2026-10-28
+# Test drive · calculator · 2026-10-28
 
 First end-to-end run of `/wh:implementation` (plugin `wh` 0.3.1, uncommitted working tree, Claude Code 2.1.312) on a minimal repo: Python CLI calculator + `unittest`. Two headless runs (`claude -p … --output-format stream-json --verbose --permission-mode bypassPermissions --dangerously-skip-permissions`), no owner present, remote `origin` = local bare repo (`gh pr create` does not apply, on purpose). Orchestrator model: `fable` (owner's settings); subagents: `opus`/`sonnet` as the skill prescribes.
 

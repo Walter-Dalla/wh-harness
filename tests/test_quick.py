@@ -10,7 +10,7 @@ import unittest
 import tests.test_scripts as ts
 
 QUICK = os.path.join(ts.ROOT, 'plugins', 'wh', 'skills', 'quick', 'scripts', 'quick.sh')
-PROFILE = ('# Profile\n\n## Contract\nThe fixtures in `api/schema.json` and everything under `contracts/`, `dto/*.cs`, '
+PROFILE = ('# Profile\n\n## Contract\nThe fixtures in `api/schema.json` and everything under `contracts/`, `dto/*.txt`, '
            '`src/*/Dto`, `tests/__snapshots__` and `proto`.\n\n## Tests\n`other/path.txt`\n')
 
 
@@ -25,8 +25,8 @@ class QuickTest(unittest.TestCase):
         ts.git(self.tmp, 'init', '-q', '--bare', '-b', 'main', self.remote)
         ts.git(self.repo, 'remote', 'add', 'origin', self.remote)
         for rel, text in (('src/a.txt', 'one\ntwo\n'), ('src/b.txt', 'b\n'), ('src/c.txt', 'c\n'), ('src/d.txt', 'd\n'),
-                          ('api/schema.json', '{}\n'), ('contracts/x.txt', 'x\n'), ('dto/A.cs', 'a\n'),
-                          ('other/path.txt', 'p\n'), ('src/Orders/Dto/O.cs', 'o\n'), ('tests/__snapshots__/a.snap', 's\n'),
+                          ('api/schema.json', '{}\n'), ('contracts/x.txt', 'x\n'), ('dto/A.txt', 'a\n'),
+                          ('other/path.txt', 'p\n'), ('src/Orders/Dto/O.txt', 'o\n'), ('tests/__snapshots__/a.snap', 's\n'),
                           ('proto/a.proto', 'p\n'), ('prototype.txt', 'p\n'), ('.claude/profile/implementation.md', PROFILE)):
             self.write(rel, text)
         ts.git(self.repo, 'add', '-A')
@@ -99,7 +99,7 @@ class QuickTest(unittest.TestCase):
         self.assertEqual(code, 3)
         self.assertIn('adds a file', out)
         os.remove(os.path.join(wt, 'src/new.txt'))
-        for rel in ('api/schema.json', 'contracts/x.txt', 'dto/A.cs', 'src/Orders/Dto/O.cs', 'tests/__snapshots__/a.snap',
+        for rel in ('api/schema.json', 'contracts/x.txt', 'dto/A.txt', 'src/Orders/Dto/O.txt', 'tests/__snapshots__/a.snap',
                     'proto/a.proto'):
             self.edit(wt, rel, 'z\n')
             code, out = self.gate(wt)
