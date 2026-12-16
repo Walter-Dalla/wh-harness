@@ -387,6 +387,22 @@ class ChecarTest(unittest.TestCase):
         self.assertEqual(absent('`OUT=src/absent.py`'), ['src/absent.py'])
         self.assertEqual(absent('`"src/absent.py"`'), ['src/absent.py'])
 
+    def test_links_extensions_come_from_the_repository(self):
+        """A bare word is a file name when the repository or the plugin has a file of that extension, whatever it is."""
+        repo = os.path.join(self.tmp, 'repo')
+        shutil.copytree(DEMO, repo)
+        self.write(repo, 'src/a.zz', 'x\n')
+        self.write(repo, 'CLAUDE.md', 'See `a.zz`, `gone.zz`, `Thing.qq` and `process.env`.\n')
+        self.write(repo, '.env', '')
+        subprocess.run(['git', 'init', '-q', repo], check=True)
+        subprocess.run(['git', '-C', repo, 'add', '-f', '.'], check=True)
+        _, _, itens = run(repo)
+        link = next(it for it in itens if it['item'] == 'links')
+        self.assertEqual(link['state'], 'WARN')
+        self.assertIn('CLAUDE.md → gone.zz', link['detail'])
+        for ok in ('CLAUDE.md → a.zz', 'Thing.qq', 'process.env'):
+            self.assertNotIn(ok, link['detail'])
+
     def test_old_skill_names_are_shadow_folders(self):
         repo = os.path.join(self.tmp, 'repo')
         for old in ('adotar', 'limpeza', 'perfil', 'brainstorm'):

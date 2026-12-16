@@ -125,6 +125,7 @@ class Check:
         self.root, self.plugin = root, plugin
         self.items = []
         self._names = None
+        self._extensions = None
         self._readers = None
 
     def add(self, state, item, detail=''):
@@ -549,6 +550,12 @@ class Check:
             self._names = names
         return self._names
 
+    def extensions(self):
+        """The extensions (`.py`) of those file names, built once; a dotfile (`.env`) has none."""
+        if self._extensions is None:
+            self._extensions = {os.path.splitext(name)[1] for name in self.basenames()} - {'', '.'}
+        return self._extensions
+
     def links(self):
         """Every path cited in backticks by the map, the profiles and context.json exists (adopt § 6.3)."""
         files = [self.p(n) for n in ('CLAUDE.md', 'AGENTS.md')] + sorted(glob.glob(self.p(PROFILE_DIR, '*.md')))
@@ -563,10 +570,10 @@ class Check:
             for tok in words:
                 if not tok or re.search(r'[\'"^]', tok) or not balanced(tok):  # shell or regex text
                     continue
-                ext = re.search(r'\.(md|json|ya?ml|toml|sh|py|cs|ts|js|csproj|sln)$', tok)
+                ext = os.path.splitext(tok)[1] in self.extensions()
                 if not re.search(r'[/\\]', tok) and not ext or re.search(r'[<>*$§{}|…]|^https?:|^[-./~]', tok):
                     continue
-                # a slash word with no listed extension (`yes/no`, `3/4`, `owner/repo`) is a path only from a root entry
+                # a slash word with no extension of a known file (`yes/no`, `3/4`, `owner/repo`) is a path only from a root entry
                 if not ext and not os.path.exists(self.p(re.split(r'[/\\]', tok)[0])):
                     continue
                 if tok.strip('/') in ('pending', 'retro'):  # local to the clone (gitignored): absent in a fresh one
