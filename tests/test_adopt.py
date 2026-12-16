@@ -479,6 +479,20 @@ class ChecarTest(unittest.TestCase):
         self.assertIn(('glossary', 'MISSING'), pares)
         self.assertIn('context.json → docs/nope.md', next(it['detail'] for it in itens if it['item'] == 'links'))
 
+    def test_links_reads_the_old_context_keys(self):
+        """`links` checks the paths of a context.json written only with old keys, present and absent ones."""
+        repo = os.path.join(self.tmp, 'repo')
+        shutil.copytree(DEMO, repo)
+        self.write(repo, 'docs/terms.md', '# Terms\n')
+
+        def cited(cfg):
+            _, _, itens = self.context(repo, cfg)
+            detail = next(it['detail'] for it in itens if it['item'] == 'links')
+            return re.findall(r'context\.json → ([^;]+)', detail)
+        self.assertEqual(cited({'glossario': 'docs/gone-terms.md', 'indice_features': 'docs/gone-map.md'}),
+                         ['docs/gone-map.md', 'docs/gone-terms.md'])
+        self.assertEqual(cited({'glossario': 'docs/terms.md', 'indice_features': 'docs/gone-map.md'}), ['docs/gone-map.md'])
+
     def test_unknown_key_and_invalid_declaration_warn(self):
         repo = os.path.join(self.tmp, 'repo')
         shutil.copytree(DEMO, repo)
