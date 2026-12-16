@@ -1,0 +1,20 @@
+[
+  {"command": "git commit --no-verify -m x", "verdict": "deny", "why": "the plain commit that skips the checks"},
+  {"command": "git commit -m x", "verdict": "scan", "why": "a plain commit is scanned"},
+  {"command": "git push origin main", "verdict": "scan", "why": "a plain push is scanned"},
+  {"command": "git commit -m 'docs: `git commit --no-verify` is refused'", "verdict": "scan", "why": "a message in single quotes that quotes the denied command is text, never a call"},
+  {"command": "git status && git log --oneline -1", "verdict": "pass", "why": "git with no commit or push is not scanned"},
+  {"command": "echo git commit", "verdict": "pass", "why": "git words as arguments are no call"},
+  {"command": "echo \"$(echo $((1<<2)); git commit -n -m x)\"", "verdict": "deny", "why": "QA-final-01 (a): a shift inside an arithmetic opens no heredoc"},
+  {"command": "echo \"$(echo $((1<<2)); git commit --no-verify -m x)\"", "verdict": "deny", "why": "QA-final-01 (b): the same with the long flag"},
+  {"command": "x=\"$(echo $((1 << 2)); git commit -n -m y)\"", "verdict": "deny", "why": "QA-final-01 (c): a spaced shift inside an assignment"},
+  {"command": "echo \"$(cat <<< \"a\"; git commit -n -m x)\"", "verdict": "deny", "why": "QA-final-01 (d): a here-string inside a substitution is one token"},
+  {"command": "cat <<< \"(\" ; echo \"$(git commit -n -m x)\"", "verdict": "deny", "why": "QA-final-02: a here-string at the top opens no heredoc"},
+  {"command": "echo \"$(echo $[1<<2]; git commit -n -m x)\"", "verdict": "deny", "why": "QA-final-04: a shift inside a legacy $[ ] arithmetic opens no heredoc"},
+  {"command": "echo \"$((1 + 2))\"", "verdict": "pass", "why": "an arithmetic holds no call"},
+  {"command": "echo \"$(( (1 + 2) * 3 ))\"", "verdict": "pass", "why": "an arithmetic with inner parentheses holds no call"},
+  {"command": "echo $((1 + 2)) && git commit --no-verify -m x", "verdict": "deny", "why": "a call after an arithmetic is still read"},
+  {"command": "x=$(case a in a) git commit --no-verify -m x;; esac)", "verdict": "deny", "why": "an unquoted substitution holding a case is read at the top"},
+  {"command": "echo \"$(case a in (a) git commit --no-verify -m x;; esac)\"", "verdict": "deny", "why": "a (pattern) case form keeps its parentheses balanced"},
+  {"command": "echo \"$( (cd /tmp) ; git commit --no-verify -m x)\"", "verdict": "deny", "why": "a subshell at the start of a substitution, with a space after $("}
+]

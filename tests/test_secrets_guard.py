@@ -16,6 +16,7 @@ import unittest
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 SCRIPT = os.path.join(ROOT, 'plugins', 'wh', 'scripts', 'secrets_guard.py')
+CORPUS = os.path.join(ROOT, 'tests', 'guard_corpus.json')  # Bash commands with the verdict each must keep
 
 FAKE = '''#!{python}
 import json, os, sys
@@ -395,6 +396,26 @@ class GuardBashTest(GuardCase):
         self.assertIn('--no-verify skips the checks',
                       self.reason(self.bash('cat <<< "(" ; echo "$(git commit -n -m x)"')))
         self.assertEqual(self.calls(), [])
+
+    def test_corpus_verdicts(self):
+        """Every command of tests/guard_corpus.json keeps its verdict: `deny` (the deny output), `scan` (no deny, the
+        fake gitleaks ran) or `pass` (no output, no gitleaks run). A change to the Bash reader runs them all."""
+        with open(CORPUS, encoding='utf-8') as fh:
+            corpus = json.load(fh)
+        self.assertGreaterEqual(len(corpus), 15)
+        for entry in corpus:
+            with self.subTest(entry['why'], command=entry['command']):
+                os.path.exists(self.args_file) and os.remove(self.args_file)
+                proc = self.bash(entry['command'])
+                if entry['verdict'] == 'deny':
+                    self.reason(proc)
+                elif entry['verdict'] == 'scan':
+                    self.assertPass(proc)
+                    self.assertNotEqual(self.calls(), [])
+                else:
+                    self.assertEqual(entry['verdict'], 'pass')
+                    self.assertPass(proc)
+                    self.assertEqual(self.calls(), [])
 
 
 class GuardFilesTest(GuardCase):
