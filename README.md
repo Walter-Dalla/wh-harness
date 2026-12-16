@@ -52,7 +52,7 @@ To offer the plugin to everyone who works on a repository, declare it in that re
 }
 ```
 
-Update later with `claude plugin update wh@wh-harness`, then open a new session.
+Update later with `claude plugin update wh@wh-harness`, then open a new session and run `/wh:adopt check` in each project that uses the plugin (`docs/MANUAL.md`, "After updating").
 
 ## Quick start
 

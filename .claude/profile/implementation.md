@@ -14,6 +14,7 @@ health: — [owner]
 Area: `python3 -m unittest tests.<module>` (e.g. `tests.test_scripts`, `tests.test_refs`) [CLAUDE.md]
 Suite: `python3 -m unittest discover -s tests -q` [CLAUDE.md]
 Acceptance of an item = an area test that only goes green with the item done; for a Markdown-only item (skill, agent, doc), `python3 -m unittest tests.test_refs` (section references) plus a `grep` that shows the new text [owner].
+A change to a reader of the secrets guard adds its commands, with the expected verdict, to `tests/guard_corpus.json` [owner].
 
 ## Checks
 `for f in plugins/wh/skills/*/scripts/*.sh; do bash -n "$f"; done` (per item touching a `.sh`) [ci: ci.yml]
@@ -41,7 +42,7 @@ Always: `CLAUDE.md`, `docs/MANUAL.md`, `plugins/wh/skills/implementation/SKILL.m
 — [owner]
 
 ## Closing docs
-Changelog: — . Version: `plugins/wh/.claude-plugin/plugin.json` `version` bump + `docs/MANUAL.md` [CLAUDE.md]. Open items: `pending/` (gitignored) [owner]. Feature map: — . Cleanup: — (no `cleanup.md`) [owner]
+Changelog: — . Version: `plugins/wh/.claude-plugin/plugin.json` `version` bump + `docs/MANUAL.md` [CLAUDE.md]. Open items: `pending/` (gitignored) [owner]. Feature map: — . Cleanup: — (the repository has no cleanup profile) [owner]
 
 ## Report
 `docs/reports/<date>-<slug>.md` [owner]
