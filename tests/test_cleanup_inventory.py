@@ -103,6 +103,22 @@ class CleanupInventoryTest(unittest.TestCase):
         code, lines = self.run_script('demo')
         self.assertEqual(lines[-2:], ['CITED BY PENDING', '—'])
 
+    def test_cited_by_pending_reads_the_folder_of_the_pending_option(self):
+        self.write('docs/backlog/P-004-open.md', '---\nid: P-004\nstatus: open\n---\nSee `.impl/demo/ANALYSIS.md`.\n')
+        code, lines = self.run_script('demo')
+        self.assertEqual(code, 0, lines)
+        self.assertEqual(lines[-2:], ['CITED BY PENDING', '—'])  # without the option: <root>/pending only
+        cited = ['CITED BY PENDING', '.impl/demo/ANALYSIS.md ← P-004-open.md']
+        code, lines = self.run_script('demo', '--pending', 'docs/backlog')  # relative to --root
+        self.assertEqual(code, 0, lines)
+        self.assertEqual(lines[-2:], cited)
+        code, lines = self.run_script('demo', '--root', self.repo, '--pending',
+                                      os.path.join(self.repo, 'docs', 'backlog'))  # absolute
+        self.assertEqual(lines[-2:], cited)
+        code, lines = self.run_script('demo', '--pending', 'docs/nothing')  # a folder that does not exist
+        self.assertEqual(code, 0, lines)
+        self.assertEqual(lines[-2:], ['CITED BY PENDING', '—'])
+
     def test_missing_plan_still_runs(self):
         code, lines = self.run_script('demo', '--plan', os.path.join(self.tmp, 'nope.md'))
         self.assertEqual(code, 0, lines)
