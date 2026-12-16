@@ -102,6 +102,15 @@ class ScriptsTest(unittest.TestCase):
         self.assertEqual(code, 0, out)
         self.assertIn('SCOPE OK: 2 files', out)
 
+    def test_scope_gives_no_owner_to_a_suffixed_sibling(self):
+        self.write('src/a.txt')
+        self.write('src/a.txt.uid')
+        self.commit_all()
+        code, out = run(SCOPE, self.repo, self.lane('# f\nOwns: `src/*.txt`\n'), self.base)
+        self.assertEqual(code, 1, out)
+        self.assertIn('OUTSIDE: src/a.txt.uid', out.splitlines())
+        self.assertNotIn('OUTSIDE: src/a.txt', out.splitlines())
+
     def test_scope_fails_without_owned_paths(self):
         code, out = run(SCOPE, self.repo, self.lane('# f\nOwns: nothing in backticks\n'), self.base)
         self.assertEqual(code, 2)
