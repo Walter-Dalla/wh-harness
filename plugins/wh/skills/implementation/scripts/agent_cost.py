@@ -54,18 +54,23 @@ class Failed(Exception):
 def script_word(words):
     """Index of the word a simple command runs: the first one, or the first after a runner (`python3`/`python` with
     its flags, `bash`/`sh` with theirs); None when the runner does not run a file (`python3 -m`/`-c`, `bash -c`) or
-    only checks its syntax (`bash -n`)."""
+    only checks its syntax (`bash -n`). A `bash`/`sh` short-option cluster holding `o` (`-o`, `-eo`, `-euo`, `+o`)
+    takes the next word as its value (`bash -eo pipefail x.sh`), after the `n` rule."""
     if not words:
         return None
     runner = os.path.basename(words[0])
-    if not (re.fullmatch(r'python[0-9.]*', runner) or runner in ('bash', 'sh')):
+    shell = runner in ('bash', 'sh')
+    if not (re.fullmatch(r'python[0-9.]*', runner) or shell):
         return 0
     i = 1
-    while i < len(words) and words[i].startswith('-') and words[i] != '-':
+    while i < len(words) and (words[i].startswith('-') or (shell and words[i].startswith('+'))) \
+            and words[i] not in ('-', '+'):
         flag = words[i]
-        if flag in ('-c', '-m') or (runner in ('bash', 'sh') and not flag.startswith('--') and 'n' in flag):
+        short = shell and not flag.startswith('--')
+        if flag in ('-c', '-m') or (short and 'n' in flag):
             return None
-        i += 1 + (runner.startswith('python') and flag in ('-W', '-X', '-Q'))   # flags that take a value
+        i += 1 + ((runner.startswith('python') and flag in ('-W', '-X', '-Q'))   # flags that take a value
+                  or (short and 'o' in flag))
     return i if i < len(words) else None
 
 
