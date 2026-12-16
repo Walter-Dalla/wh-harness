@@ -8,7 +8,7 @@
 
 It works in any repository because it keeps two things apart:
 
-- **Procedures** live in the plugin: skills, subagents and two hooks. They never name a project command.
+- **Procedures** live in the plugin: skills, subagents and three hooks. They never name a project command.
 - **Facts** live in your project: build and test commands, ports, docs, limits and glossary, in `.claude/profile/`.
 
 The same `/wh:implementation` drives a .NET + Godot game, a Node API or a Python CLI with no project-specific text in the skill.
@@ -82,7 +82,7 @@ In a new Claude Code session at the root of your repository:
 | `/wh:secrets-audit` | Audits the repository's history and tree for secrets, reports by severity without values and prepares the rewrite; only you force-push |
 | `/wh:start-app`, `/wh:deploy` | Run the app and publish it, each from its own profile |
 
-The plugin also ships four subagents used by `/wh:implementation` (`wh:impl-structure`, `wh:impl-enrich`, `wh:impl-dev`, `wh:impl-qa`) and `prompt-graph`, a deterministic `UserPromptSubmit` hook (no LLM, no network) that adds pointers from your glossary, feature map and CodeGraph index to each prompt. The hook runs only in a project that has `.claude/profile/context.json`. A second hook, the secrets guard (`PreToolUse`), scans commits and pushes with gitleaks when it is installed, refuses a literal credential written to a file git would track and the read of a `.env` file; it runs only in a project that has `.claude/profile/`, never blocks on its own error and is turned off with `WH_SECRETS_GUARD=0`.
+The plugin also ships four subagents used by `/wh:implementation` (`wh:impl-structure`, `wh:impl-enrich`, `wh:impl-dev`, `wh:impl-qa`) and `prompt-graph`, a deterministic `UserPromptSubmit` hook (no LLM, no network) that adds pointers from your glossary, feature map and CodeGraph index to each prompt. The hook runs only in a project that has `.claude/profile/context.json`. A second hook, the secrets guard (`PreToolUse`), scans commits and pushes with gitleaks when it is installed, refuses a literal credential written to a file git would track and the read of a `.env` file; it runs only in a project that has `.claude/profile/`, never blocks on its own error and is turned off with `WH_SECRETS_GUARD=0`. A third hook, the CodeGraph guard (`PreToolUse`), refuses a read of code the CodeGraph index lists until the agent has queried the index; it runs only in a project that has `.claude/profile/` and a `.codegraph/` index, never blocks on its own error and is turned off with `WH_CODEGRAPH_GUARD=0`.
 
 ## How it works
 

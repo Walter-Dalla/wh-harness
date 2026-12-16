@@ -26,7 +26,7 @@ The rule that holds the two halves together: **the skill has the procedure, the 
 | Manifests | `plugins/wh/.claude-plugin/plugin.json` and `icon.png`, `plugins/wh/README.md`, `.claude-plugin/marketplace.json` | what the plugin directory reads; `claude plugin validate --strict` on both (§6) |
 | Agents | `plugins/wh/agents/impl-structure.md`, `impl-enrich.md`, `impl-dev.md`, `impl-qa.md` | subagents of `/wh:implementation` (`subagent_type: "wh:impl-dev"`…) |
 | Project agents | `<repo>/.claude/agents/Explore.md`, `Plan.md` (copied by `/wh:adopt agents` from `plugins/wh/skills/adopt/templates/agents/`) | override Claude Code's native `Explore` and `Plan` with versions that follow the repo's rules (§4, step 8) |
-| Hooks | `plugins/wh/hooks/hooks.json`, `plugins/wh/scripts/` | deterministic hooks: `prompt-graph` (`UserPromptSubmit`; only runs with `context.json` in the cwd or above) and the secrets guard (`PreToolUse` on `Bash`, `Write`, `Edit` and `Read`; only runs with `.claude/profile/` in the cwd or above), §3.6; `shell_words.py` is the shared reader of a Bash text (its simple commands as word lists), used by the guard and by `agent_cost.py` |
+| Hooks | `plugins/wh/hooks/hooks.json`, `plugins/wh/scripts/` | deterministic hooks: `prompt-graph` (`UserPromptSubmit`; only runs with `context.json` in the cwd or above), the secrets guard (`secrets_guard.py`, `PreToolUse` on `Bash`, `Write`, `Edit` and `Read`; only runs with `.claude/profile/` in the cwd or above), §3.6, and the CodeGraph guard (`codegraph_guard.py`, `PreToolUse` on `Read`, `Grep`, `Bash` and the CodeGraph MCP tools; same folder, plus a `.codegraph/` index), §3.7; `shell_words.py` is the shared reader of a Bash text (its simple commands as word lists), used by both guards and by `agent_cost.py` |
 | Project common profile | `<repo>/.claude/profile/_common.md` | clone, toolchain, git, ports, navigation, docs, limits |
 | Per-skill profile | `<repo>/.claude/profile/<skill>.md` | only what that skill uses; cites `_common § X` instead of repeating |
 | Hook sources | `<repo>/.claude/profile/context.json` | turns `prompt-graph` on in the project and says where glossary, features and CodeGraph are |
@@ -131,7 +131,7 @@ The output has pointers only and a `max_chars` cap. The model decides what to op
 
 ### 3.4 Query (per prompt)
 
-1. **Normalization** (the same for prompt and keys): NFKD without accents, lowercase, tokens `[a-z0-9_]+` and a simple plural stem by `language`: every language cuts a final `-s` (not `-ss`, and only in a word of 4 letters or more), and `pt` first tries its own suffixes (`-ões`/`-ães` → `-ão`, `-ais` → `-al`, `-eis` → `-el`, `-ns` → `-m`). Identifiers become a single token (`CounterService` → `counterservice`).
+1. **Normalization** (the same for prompt and keys): NFKD without accents, lowercase, tokens `[a-z0-9_]+` and a simple PT-BR plural stem (`-ões`/`-ães` → `-ão`, `-ais` → `-al`, `-eis` → `-el`, `-ns` → `-m`, final `-s`). Identifiers become a single token (`CounterService` → `counterservice`).
 2. **Greedy n-gram matching**, from the longest (5 tokens) to the shortest. A token already used does not enter a shorter match.
 3. **Scoring:** each matched key adds `weight / number of features it points at` to each feature. Each matched term adds 1 split among the features linked to it.
 4. **Output:**
@@ -190,6 +190,40 @@ Limits:
 - A stray quote earlier on a line hides a value after it: where a stray `"` comes first, the first quote of a value after a password name is read as the end of that string, so a password value in double quotes after it is not reported; the same for a stray `'` after a space (an apostrophe inside a word opens nothing). The neighbors are caught: a balanced string before the name, and a value in the other quote character.
 - `tests/guard_corpus.json` is the list of commands with the verdict each must get, which `tests/test_secrets_guard.py` runs again: a change to a reader of the guard adds its commands there.
 - gitleaks 8.19 or newer (`gitleaks git`); the flags of the commit scan (`--pre-commit --staged`) come from `gitleaks git --help` and were not checked against a real binary by the run that wrote the guard (the tests use a fake `gitleaks`). Both argument lists are module constants of the script (`COMMIT_SCAN`, `LOG_SCAN`): a version that needs other flags is one edit.
+
+### 3.7 The CodeGraph guard (`PreToolUse`)
+
+A third hook, `plugins/wh/scripts/codegraph_guard.py`, refuses a read of indexed code until the agent has queried the CodeGraph index: the order "index first, then grep" of § Navigation stops depending on the agent obeying it. `hooks.json` calls it on `PreToolUse` with the matcher `Read|Grep|Bash|mcp__.*codegraph.*` (timeout 5 s), only when a folder with `.claude/profile/` is at the cwd or above; the script then needs a `.codegraph/codegraph.db` at the cwd or above. It runs inside subagents too. It never rewrites a call: it denies it or stays silent.
+
+A file is indexed when the `files` table of the index lists it, so the guard carries no list of languages or extensions. What it refuses:
+
+- **`Read`** of an indexed file.
+- **`Grep`** on an indexed file, or on a folder that holds one (no `path` = the cwd), unless its `glob` matches no indexed file there.
+- **`Bash`**: a reader (`cat`, `head`, `tail`, `less`, `more`, `nl`, `sed`, `awk`, `grep`, `egrep`, `fgrep`, `rg`, also behind `rtk`, and `rtk read`) with an indexed file among its operands, or a recursive `grep` or an `rg` on a folder that holds one, unless its `--include` or `-g` globs match none. The text is read by `shell_words.py`, like in §3.6.
+
+The model sees this deny reason, where `<what>` is `<path> is indexed (<language>)` or `<folder>/ holds indexed files (<language>)`:
+
+```
+CodeGraph first: <what>. Query the index before reading it: the codegraph_explore tool, or codegraph explore -p <root> "<symbols or question>". Reads of indexed code then pass for <minutes> minutes.
+```
+
+**Unlock.** A call of a CodeGraph MCP tool, or `codegraph explore` in `Bash`, touches an empty stamp file in `guard/` of the cache folder (`~/.cache/wh-harness/`, or `$WH_CACHE_DIR`), and reads of indexed code pass while the stamp is younger than the window: 600 s, or the seconds of `WH_CODEGRAPH_WINDOW` (a negative or unreadable value falls back to 600). The stamp belongs to one agent (its agent id, else the session id): what one agent queried is not in another's context. `WH_CODEGRAPH_GUARD=0` in the session environment turns the guard off.
+
+Never a code read, so it always passes:
+
+- the body of a heredoc and the target of a redirection;
+- a command that is not one of the readers (a test runner, a build, `git`);
+- an option and its value, and the search pattern of a grep;
+- a command the project's profile cites in backticks (a `.md` file of `.claude/profile/`): it is the project's own check.
+
+The guard never blocks on its own error: an index it cannot read passes in silence; a stamp it cannot write (else no query could ever unlock) and any other error pass with one stderr line.
+
+Limits:
+
+- What passes unseen: operands resolve against the event's cwd, so `cd x && cat f` is not followed; a word the shell computes (`$`, `*`, `?`, a backquote); a recursive `grep` or an `rg` with no path; the text inside `bash -c`, `eval` or a double-quoted substitution; `cat < file`.
+- What is refused although no read is meant: `sed -i` on an indexed file, and a `Grep` narrowed only by `type` on a folder that holds indexed files (only `glob` narrows it). One query unlocks both.
+- An agent worktree without its own `.codegraph/` is not guarded: the index of the clone does not list the worktree's files.
+- The stamp files, one per agent, are never cleaned up.
 
 ---
 
@@ -443,14 +477,14 @@ claude plugin validate "<harness clone>/plugins/wh" --strict
 claude plugin validate "<harness clone>" --strict
 
 # Rebuilds and shows the graph size
-python3 -I "$H" --build --root .
+python3 -I $H --build --root .
 # graph: 1059 keys, 29 features, 240 terms, 334 symbols
 
 # Simulates a prompt; --explain shows the matched keys and the ranking on stderr
-python3 -I "$H" --query "the counter does not receive portions" --root . --explain
+python3 -I $H --query "the counter does not receive portions" --root . --explain
 
 # Simulates the real hook event
-echo '{"prompt":"the counter does not receive portions","cwd":"'$PWD'"}' | python3 -I "$H"
+echo '{"prompt":"the counter does not receive portions","cwd":"'$PWD'"}' | python3 -I $H
 ```
 
 | Symptom | Probable cause | What to do |
@@ -485,7 +519,7 @@ To turn off in one session only: `WH_PROMPT_GRAPH=0 claude`. To turn off in the 
 3. In the skill body, cite `profile § <Section>`, never a command. Handle `PROFILE_MISSING` by calling `Skill(wh:profile, "<name>")`. Plugin files: `${CLAUDE_PLUGIN_ROOT}/skills/<name>/…`.
 4. Bump `version` in `plugins/wh/.claude-plugin/plugin.json` (no release tag is created: a project pins by commit, §4 step 7).
 
-**New generic hook:** a script in `plugins/wh/scripts/` and an entry in `plugins/wh/hooks/hooks.json` using `${CLAUDE_PLUGIN_ROOT}`. Whatever depends on the project comes from a file in `.claude/profile/`; without that file, the hook exits silently. A hook never blocks on its own error: exceptions go to stderr and the call proceeds (the secrets guard denies only on a finding, §3.6). Test in `tests/` against `examples/demo/`.
+**New generic hook:** a script in `plugins/wh/scripts/` and an entry in `plugins/wh/hooks/hooks.json` using `${CLAUDE_PLUGIN_ROOT}`. Whatever depends on the project comes from a file in `.claude/profile/`; without that file, the hook exits silently. A hook never blocks on its own error: exceptions go to stderr and the call proceeds (the secrets guard denies only on a finding, §3.6, and the CodeGraph guard only on a read of indexed code with no recent query, §3.7). Test in `tests/` against `examples/demo/`.
 
 **New shell script:** `bash -n` and `shellcheck -S warning` run in CI; a test in its own module `tests/test_<script>.py`, importing the helpers of `tests/test_scripts.py`, builds a temporary repo and exercises the script.
 
@@ -520,7 +554,7 @@ To turn off in one session only: `WH_PROMPT_GRAPH=0 claude`. To turn off in the 
 - **Integration only in its own worktree.** Since 0.7.2 the orchestrator never switches the clone's checkout: `impl/<slug>` lives in `.claude/worktrees/impl-<slug>` and `merge_lane.sh` refuses to merge anywhere else; it also reports `MAIN MOVED` when the main branch advanced on the remote, which phase 5 merges before the final QA (a 2026-11-09 run merged on the local main and only saw two landed PRs at a late `git fetch`).
 - **PR only with GitHub.** Without an authenticated `gh` or with a remote that is not GitHub, `/wh:implementation` enters no-PR mode in phase 1: it delivers the branch on the remote and the merge command.
 - **`.impl/<slug>/` disappears at cleanup.** The trail is the report, which since 0.8.0 lists every consultation (`agent_chat/`) and points open items at pending files; since 0.11.0 each retro also stays in `<root>/retro/`. An open pending file that cites a file of the folder would point at nothing: the `CITED BY PENDING` block of `cleanup_inventory.py` lists them, and the cited passage is copied into the pending file before the folder goes. The close also runs `check.py` on the integration worktree: since 0.16.0 each `MISSING` and `OUTDATED` line goes to the report's Open items, and the diagnosis never blocks the close. To debug the harness itself, copy the folder before phase 6 (e.g. a project `PostToolUse` hook that mirrors it, as in the test drive).
-- **The plural stem is a few suffix rules per language** (§3.4). English has only the cut of the final `s`, which also shortens a singular (`status` → `statu`); since prompt and keys go through the same stem, matching works, but a plural that changes more than that `s` (`box` and `boxes`, `person` and `people`) still does not match.
+- **The plural stem is a few suffix rules per language** (§3.4). Every language cuts a final `s` (not `ss`, and only in a word of 4 letters or more); `pt` tries five suffixes first (`-ões` and `-ães` → `-ão`, `-ais` → `-al`, `-eis` → `-el`, `-ns` → `-m`) and `en` has none. The cut also shortens a singular (`status` → `statu`); since prompt and keys go through the same stem, matching works, but a plural that changes more than that `s` (`box` and `boxes`, `person` and `people`) still does not match.
 - **Undocumented Claude Code dependencies (to verify on each version):** `preflight.sh` expects the `worktree-agent-*` branch that `isolation: "worktree"` creates (`WH_AGENT_BRANCH_PREFIX` changes the prefix); the orchestrator expects the worktree path in the `Agent` result (fallback: `git worktree list --porcelain`); the answer to a `SendMessage` reaches the agent on its next tool call; a `SendMessage` to an agent that already finished resumes it with its context (that is how the enricher and the QA fixes work); agent worktrees are born in `<repo>/.claude/worktrees/` (phase 1 puts them in the exclude).
 - **Compaction and `SKILL.md` size.** After a context compaction Claude Code re-attaches only the first 5,000 tokens of each invoked skill (docs, 2026-11): the implementation `SKILL.md` is 20,846 bytes at 0.15.0 (about 5.8k tokens), so its tail (phase 6) may not come back; the skill tells the orchestrator to reread the section of its phase, and the intake of phase 1, phase 6 and the consultation protocol live in `INTAKE.md`, `CLOSE.md` and `CONSULT.md`, read when needed; the enricher's risk list lives in `RISKS.md`, read the same way. `tests/test_refs.py` caps the sizes (orchestrator 22 KB, other skills 10 KB, agents 16 KB).
 - **Small tasks write one retro.** Since 0.10.0 a small task has only the orchestrator's retro (the final QA goes with `--retro no`, the enricher gets no `Stage: retro`); a high retro candidate the repo applies becomes a pending file at close, so it is not lost in a report.
