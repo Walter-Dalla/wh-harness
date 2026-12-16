@@ -367,6 +367,36 @@ class ChecarTest(unittest.TestCase):
         for ok in ("'/^##", '/,/^', 'generated', ')"', 'gone.js)'):
             self.assertNotIn(ok, link['detalhe'])
 
+    def test_links_tell_a_path_from_a_slash_word(self):
+        repo = os.path.join(self.tmp, 'repo')
+        shutil.copytree(DEMO, repo)
+        self.write(repo, 'src/x.py', '\n')
+        self.write(repo, 'app/(auth)/login/page.tsx', '\n')
+        self.write(repo, 'docs/here.md', '\n')
+
+        def absent(line):
+            self.write(repo, 'CLAUDE.md', line + '\n')
+            _, _, itens = run(repo)
+            link = next(it for it in itens if it['item'] == 'links')
+            return sorted(p[len('CLAUDE.md → '):] for p in link['detalhe'].split(': ', 1)[-1].split('; ')
+                          if p.startswith('CLAUDE.md → '))  # the demo profiles cite absent paths of their own
+        self.assertEqual(absent('Answer `yes/no`, `and/or`, on `2026/12/15`, `3/4` done; see `src/x.py.`; '
+                                'run `OUT=src/x.py make`; repo `Walter-Dalla/wh-harness`; `app/(auth)/login/page.tsx`.'), [])
+        self.assertEqual(absent('`src/absent.py` `OUT=src/absent.py` `docs/absent` `app/(auth)/logout/page.tsx` `"src/absent.py"`'),
+                         ['app/(auth)/logout/page.tsx', 'docs/absent', 'src/absent.py'])
+        self.assertEqual(absent('`OUT=src/absent.py`'), ['src/absent.py'])
+        self.assertEqual(absent('`"src/absent.py"`'), ['src/absent.py'])
+
+    def test_old_skill_names_are_shadow_folders(self):
+        repo = os.path.join(self.tmp, 'repo')
+        for old in ('adotar', 'limpeza', 'perfil', 'brainstorm'):
+            self.write(repo, '.claude/skills/%s/SKILL.md' % old, 'x\n')
+        _, _, itens = run(repo)
+        self.assertEqual(sorted(it['detalhe'] for it in itens if it['item'] == 'old skill' and it['estado'] == 'WARN'), [
+            '.claude/skills/adotar is the old name of /wh:adopt: facts into the profile, then git rm -r',
+            '.claude/skills/limpeza is the old name of /wh:cleanup: facts into the profile, then git rm -r',
+            '.claude/skills/perfil is the old name of /wh:profile: facts into the profile, then git rm -r'])
+
     def test_guardrail_warns_without_ci_or_pre_commit(self):
         def guardrail(root):
             code, _, itens = run(root)

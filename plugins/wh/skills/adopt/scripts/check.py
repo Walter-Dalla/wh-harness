@@ -31,6 +31,7 @@ CONTEXT_KEYS = {'glossario', 'features', 'indice_features', 'codegraph', 'class_
                 'max_termos', 'max_simbolos', 'max_interage', 'min_score', 'min_prompt', 'max_chars', 'idioma',
                 'secoes'}
 NO_PROFILE = {'profile', 'retro', 'adopt', 'quick', 'pending', 'plan', 'secrets-audit'}
+OLD_SKILLS = {'adotar': 'adopt', 'limpeza': 'cleanup', 'perfil': 'profile'}
 AGENTS_DIR = os.path.join('.claude', 'agents')
 TEMPLATE_MARK = re.compile(r'<!--\s*wh-template:\s*(\S+)\s+(\d+)\s*-->')
 COMMAND_KEYS = ('build', 'suite', 'typecheck', 'service', 'health')
@@ -79,6 +80,26 @@ def version_of(path):
     if not isinstance(ver, str) or not re.search(r'\d', ver):
         return None
     return tuple(int(n) for n in re.findall(r'\d+', ver)), ver
+
+
+def word(w):
+    """The path candidate of a word of a backticked span: the punctuation glued to its ends and a sentence's period off,
+    the value of a `NAME=value`."""
+    w = w.strip(EDGE)
+    if w.endswith('.'):
+        w = w[:-1]
+    m = re.match(r'[A-Za-z_][A-Za-z0-9_]*=(.*)$', w)
+    return m.group(1).strip(EDGE) if m else w
+
+
+def balanced(w):
+    """True when the parentheses of `w` open and close in order (`app/(auth)/x.tsx`); none counts as balanced."""
+    depth = 0
+    for ch in w:
+        depth += {'(': 1, ')': -1}.get(ch, 0)
+        if depth < 0:
+            return False
+    return depth == 0
 
 
 def sections(text):
@@ -240,6 +261,10 @@ class Check:
         for skill in self.skills():
             if os.path.isdir(self.p('.claude', 'skills', skill)):
                 self.add('WARN', 'old skill', '.claude/skills/%s shadows /wh:%s: facts into the profile, then git rm -r' % (skill, skill))
+        # the names before 0.7.0; `brainstorm` (removed, no successor) is left out: a project may own a skill of that name
+        for old, new in OLD_SKILLS.items():
+            if os.path.isdir(self.p('.claude', 'skills', old)):
+                self.add('WARN', 'old skill', '.claude/skills/%s is the old name of /wh:%s: facts into the profile, then git rm -r' % (old, new))
 
     def context(self):
         path = self.p(PROFILE_DIR, 'context.json')
@@ -506,11 +531,15 @@ class Check:
                 continue
             # a span with spaces (a command) is split: each word goes through the same filter as a single token,
             # without the punctuation glued to its ends (`"$(ls src/x)"` cites `src/x`)
-            words = {w.strip(EDGE) for span in re.findall(r'`([^`\n]+)`', text) for w in span.split()}
+            words = {word(w) for span in re.findall(r'`([^`\n]+)`', text) for w in span.split()}
             for tok in words:
-                if not tok or re.search(r'[\'"()^]', tok):  # still a quote, a parenthesis or a caret: shell or regex text
+                if not tok or re.search(r'[\'"^]', tok) or not balanced(tok):  # shell or regex text
                     continue
-                if not re.search(r'[/\\]|\.(md|json|ya?ml|toml|sh|py|cs|ts|js|csproj|sln)$', tok) or re.search(r'[<>*$§{}|…]|^https?:|^[-./~]', tok):
+                ext = re.search(r'\.(md|json|ya?ml|toml|sh|py|cs|ts|js|csproj|sln)$', tok)
+                if not re.search(r'[/\\]', tok) and not ext or re.search(r'[<>*$§{}|…]|^https?:|^[-./~]', tok):
+                    continue
+                # a slash word with no listed extension (`yes/no`, `3/4`, `owner/repo`) is a path only from a root entry
+                if not ext and not os.path.exists(self.p(re.split(r'[/\\]', tok)[0])):
                     continue
                 if tok.strip('/') in ('pending', 'retro'):  # local to the clone (gitignored): absent in a fresh one
                     continue
