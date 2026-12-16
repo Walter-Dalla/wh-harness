@@ -486,6 +486,8 @@ def load_cfg(root):
     cfg = dict(DEFAULTS, glossary=default_glossary(root))
     cfg.update(project)
     cfg['sections'] = dict(SECTIONS, **project.get('sections', {}))
+    if not isinstance(cfg['language'], str):
+        cfg['language'] = 'en'
     return cfg
 
 

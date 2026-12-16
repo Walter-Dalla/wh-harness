@@ -87,7 +87,8 @@ class NewNamesTest(unittest.TestCase):
         self.assertEqual(self.run_script(diff, glossary), (0, uncovered))
         for config, expected in (('{"language": "pt"}', ['NEW NAMES: 0 without a glossary term (of 2)']),
                                  ('{"idioma": "pt"}', ['NEW NAMES: 0 without a glossary term (of 2)']),
-                                 ('{"language": "en"}', uncovered), ('{', uncovered), ('[]', uncovered)):
+                                 ('{"language": "en"}', uncovered), ('{"language": ["pt"]}', uncovered),
+                                 ('{', uncovered), ('[]', uncovered)):
             with self.subTest(config=config):
                 self.write('shop/.claude/profile/context.json', config)
                 self.assertEqual(self.run_script(diff, glossary), (0, expected))
