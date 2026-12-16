@@ -89,7 +89,7 @@ Choices: <what you decided where the lane file was silent, one per line with fil
 Fixes requested: <QA-… ids received and not committed, with the QA file, or "none">
 ```
 
-**Interrupted run** (session cut, usage limit, restart): the orchestrator takes the state from disk, never from memory: `<root>/.impl/<slug>/env` (the facts of phase 1), the last `WAVE`, `MERGE` and `END` lines of the board, its `AGENT` lines (the id of each agent dispatched), `progress/*.md` and `git -C <intwt> log --oneline <main>..`; then it goes on from that step. A lane with no `END` line: `LANES.md` §3, step 9. The enricher after a restart: `CONSULT.md`.
+**Interrupted run** (session cut, usage limit, restart): the orchestrator takes the state from disk, never from memory: `<root>/.impl/<slug>/env` (the facts of phase 1), the last `WAVE`, `MERGE` and `END` lines of the board, its `AGENT` lines (the id of each agent dispatched: ids to resume after a compaction of the same session; after a session restart they are history only, no agent of an earlier session is alive), `progress/*.md` and `git -C <intwt> log --oneline <main>..`; then it goes on from that step. A lane with no `END` line: `LANES.md` §3, step 9. The enricher after a restart: `CONSULT.md`.
 
 ## Files outside the worktree
 
