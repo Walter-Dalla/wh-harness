@@ -21,6 +21,16 @@
             "timeout": 30
           }
         ]
+      },
+      {
+        "matcher": "Read|Grep|Bash|mcp__.*codegraph.*",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "f=.claude/profile; d=$PWD; while :; do if [ -d \"$d/$f\" ]; then python3 -I \"${CLAUDE_PLUGIN_ROOT}/scripts/codegraph_guard.py\"; break; fi; n=${d%/*}; n=${n:-/}; [ -z \"$d\" ] || [ \"$n\" = \"$d\" ] && break; d=$n; done",
+            "timeout": 5
+          }
+        ]
       }
     ]
   }
