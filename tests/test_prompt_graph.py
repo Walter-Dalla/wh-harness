@@ -237,22 +237,33 @@ class PromptGraphLimitsTest(PromptGraphTest):
         self.assertLessEqual(len(out), cfg['max_chars'])
         self.assertEqual(len(out.split('\n')), 2)  # the third line does not fit, so it is dropped, not cut mid-word
 
-    def test_class_name_globs_resolve_godot_scripts(self):
-        os.makedirs(os.path.join(self.repo, 'client', 'ui'))
-        with open(os.path.join(self.repo, 'client', 'ui', 'stamp_card.gd'), 'w', encoding='utf-8') as fh:
-            fh.write('extends Control\nclass_name StampCardView\n')
-        cfg_path = os.path.join(self.repo, '.claude', 'profile', 'context.json')
-        with open(cfg_path, encoding='utf-8') as fh:
-            cfg = json.load(fh)
-        cfg['class_name_globs'] = ['client/**/*.gd']
-        with open(cfg_path, 'w', encoding='utf-8') as fh:
-            json.dump(cfg, fh)
+    def declare(self, declarations):
+        """A widget file outside the index, cited by loyalty.md, with `declarations` in context.json."""
+        path = os.path.join(self.repo, 'client', 'ui', 'stamp_card.widget')
+        os.makedirs(os.path.dirname(path), exist_ok=True)
+        with open(path, 'w', encoding='utf-8') as fh:
+            fh.write('# the card\nwidget StampCardView\n')
+        with open(os.path.join(os.path.dirname(path), 'binary.widget'), 'wb') as fh:
+            fh.write(b'\xff\xfe\x00')
         loyalty = os.path.join(self.repo, 'docs', 'features', 'loyalty.md')
         with open(loyalty, encoding='utf-8') as fh:
             text = fh.read()
         with open(loyalty, 'w', encoding='utf-8') as fh:
             fh.write(text.replace('## Entry symbols\n', '## Entry symbols\n\nClient: `StampCardView`.\n', 1))
+        self.config({'declarations': declarations})
         cfg = pg.load_cfg(self.repo)
-        graph = pg.load_graph(self.repo, cfg)
-        self.assertEqual(graph['symbols']['StampCardView'], 'client/ui/stamp_card.gd:1')
-        self.assertIn('StampCardView client/ui/stamp_card.gd:1', pg.render(graph, cfg, 'the stamp card rewards a free item'))
+        return cfg, pg.load_graph(self.repo, cfg)
+
+    def test_declarations_resolve_symbols_outside_the_index(self):
+        cfg, graph = self.declare([{'glob': 'client/**/*.widget', 'regex': r'^widget\s+(\w+)'}])
+        self.assertEqual(graph['symbols']['StampCardView'], 'client/ui/stamp_card.widget:1')
+        self.assertIn('StampCardView client/ui/stamp_card.widget:1', pg.render(graph, cfg, 'the stamp card rewards a free item'))
+
+    def test_invalid_declaration_is_skipped(self):
+        good = {'glob': 'client/**/*.widget', 'regex': r'^widget\s+(\w+)'}
+        bad = [{'glob': 'client/**/*.widget', 'regex': '('}, {'glob': 'client/**/*.widget', 'regex': 'widget'},
+               {'glob': 'client/**/*.widget'}, {'glob': 1, 'regex': '(x)'}, 'client/**/*.widget', None]
+        _, graph = self.declare(bad + [good])
+        self.assertEqual(graph['symbols']['StampCardView'], 'client/ui/stamp_card.widget:1')
+        _, graph = self.declare(good)  # an object, not a list: no declaration
+        self.assertNotIn('StampCardView', graph['symbols'])

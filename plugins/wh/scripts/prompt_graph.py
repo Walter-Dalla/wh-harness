@@ -33,7 +33,7 @@ DEFAULTS = {
     'features': 'docs/features',
     'feature_index': 'docs/features/README.md',
     'codegraph': '.codegraph/codegraph.db',
-    'class_name_globs': [],
+    'declarations': [],
     'max_features': 3,
     'max_terms': 4,
     'max_symbols': 5,
@@ -228,6 +228,22 @@ def parse_features(root, cfg):
     return feats
 
 
+def declarations(cfg):
+    """(glob, compiled regex) of each valid entry of `declarations`; a malformed one is skipped."""
+    entries = cfg['declarations'] if isinstance(cfg['declarations'], list) else []
+    out = []
+    for entry in entries:
+        if not isinstance(entry, dict) or not all(isinstance(entry.get(k), str) for k in ('glob', 'regex')):
+            continue
+        try:
+            pattern = re.compile(entry['regex'], re.M)
+        except (re.error, OverflowError):
+            continue
+        if pattern.groups:
+            out.append((entry['glob'], pattern))
+    return out
+
+
 def resolve_symbols(root, cfg, names):
     found = {}
     db = os.path.join(root, cfg['codegraph'])
@@ -241,13 +257,12 @@ def resolve_symbols(root, cfg, names):
             rows = []
         for name, kind, path, line in sorted(rows, key=lambda r: (bool(TEST_PATH.search(r[2])), KIND_RANK.get(r[1], 9), len(r[2]))):
             found.setdefault(name, '%s:%d' % (path, line))
-    pattern = re.compile(r'^class_name\s+(\w+)', re.M)
-    for g in cfg['class_name_globs']:
+    for g, pattern in declarations(cfg):
         for path in glob.glob(os.path.join(root, g), recursive=True):
             try:
                 with open(path, encoding='utf-8') as fh:
                     head = fh.read(4000)
-            except OSError:
+            except (OSError, ValueError):  # unreadable, a folder, or not UTF-8
                 continue
             m = pattern.search(head)
             if m and m.group(1) in names:
