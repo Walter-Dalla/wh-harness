@@ -16,8 +16,8 @@ ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 SCRIPT = os.path.join(ROOT, 'plugins', 'wh', 'scripts', 'codegraph_guard.py')
 EXPLORE = 'mcp__codegraph__codegraph_explore'
 FILES = (('main.aa', 'alpha'), ('src/core/store.bb', 'beta'))  # the whole index: two made-up languages
-DENY = ('CodeGraph first: %s. Query the index before reading it: the codegraph_explore tool, or codegraph explore -p %s '
-        '"<symbols or question>". Reads of indexed code then pass for %d minutes.')
+DENY = ('CodeGraph first: %s. Query the index before reading it: the codegraph_explore tool, or codegraph explore '
+        '-p %s "<symbols or question>". Reads of indexed code then pass for %d minutes.')
 
 
 class GuardCase(unittest.TestCase):
@@ -132,7 +132,8 @@ class GuardReadTest(GuardCase):
     def test_unexpected_input_is_silent(self):
         for stdin in ('', 'not json', '[1, 2]', '{}', json.dumps({'tool_name': 'Read'}),
                       json.dumps({'tool_name': 'Read', 'tool_input': 'main.aa'}),
-                      self.event('Read', {'file_path': 'main.aa'}, cwd=3), self.event('Write', {'file_path': 'main.aa'})):
+                      self.event('Read', {'file_path': 'main.aa'}, cwd=3),
+                      self.event('Write', {'file_path': 'main.aa'})):
             with self.subTest(stdin=stdin):
                 self.assertPass(self.run_guard(stdin))
 
@@ -154,6 +155,119 @@ class GuardReadTest(GuardCase):
 
     def test_a_cache_path_under_a_file_passes(self):
         self.assertUnwritable(os.path.join(self.repo, 'main.aa'), 'NotADirectoryError')
+
+
+class GuardGrepTest(GuardCase):
+    def grep(self, **tool_input):
+        return self.run_guard(self.event('Grep', dict({'pattern': 'foo'}, **tool_input)))
+
+    def test_an_indexed_file_is_denied(self):
+        self.assertDeny(self.grep(path=os.path.join(self.repo, 'main.aa')), 'main.aa is indexed (alpha)')
+
+    def test_a_folder_with_indexed_files_is_denied(self):
+        self.assertDeny(self.grep(path=os.path.join(self.repo, 'src')), 'src/ holds indexed files (beta)')
+        self.assertDeny(self.grep(path='src/core/'), 'src/core/ holds indexed files (beta)')
+        self.assertDeny(self.grep(), './ holds indexed files (alpha)')
+
+    def test_a_glob_decides_by_the_indexed_files_it_matches(self):
+        for pattern in ('*.md', 'docs/**/*.bb', '*.{md,txt}', '!*.bb'):
+            with self.subTest(glob=pattern):
+                self.assertPass(self.grep(path='src', glob=pattern))
+        for pattern in ('*.bb', 'src/**/*.bb', 'src/core/**/*.bb', 'core/*.bb', '**/*.bb', '*.{aa,bb}', '!*.md'):
+            with self.subTest(glob=pattern):
+                self.assertDeny(self.grep(path='src', glob=pattern), 'src/ holds indexed files (beta)')
+        self.assertDeny(self.grep(glob='*.bb'), './ holds indexed files (beta)')
+
+    def test_other_folders_pass(self):
+        self.write('src_other/x.bb', '')
+        for path in ('notes', 'src_other', 'sr', 's_c', self.tmp, 'missing', 3):
+            with self.subTest(path=path):
+                self.assertPass(self.grep(path=path))
+
+    def test_a_query_unlocks(self):
+        self.run_guard(self.event(EXPLORE, {}))
+        self.assertPass(self.grep())
+
+
+class GuardBashTest(GuardCase):
+    CHECK = "grep -rnIE 'foo|bar' src notes"
+
+    def bash(self, command, **env):
+        return self.run_guard(self.event('Bash', {'command': command}), **env)
+
+    def assertPasses(self, *commands):
+        for command in commands:
+            with self.subTest(command=command):
+                self.assertPass(self.bash(command))
+
+    def assertDenies(self, what, *commands):
+        for command in commands:
+            with self.subTest(command=command):
+                self.assertDeny(self.bash(command), what)
+
+    def test_readers_of_an_indexed_file_are_denied(self):
+        self.assertDenies('main.aa is indexed (alpha)', 'cat main.aa', 'sed -n 1,40p main.aa', 'rtk read main.aa',
+                          'rtk proxy cat main.aa', 'rtk grep foo main.aa', 'LC_ALL=C time head -n 5 ./main.aa',
+                          'ls && cat notes/a.md main.aa | wc -l', '/bin/cat %s/main.aa' % self.repo,
+                          'for x in 1 2; do tail main.aa; done', 'cat main.aa 2>/dev/null',
+                          'grep foo -- main.aa', 'grep -A 3 foo main.aa', 'grep "$p" main.aa')
+
+    def test_the_first_denied_read_is_named(self):
+        self.assertDenies('src/core/store.bb is indexed (beta)', 'cat notes/a.md src/core/store.bb main.aa')
+
+    def test_a_recursive_grep_of_a_folder_is_denied(self):
+        self.assertDenies('src/ holds indexed files (beta)', 'grep -rn foo src', 'rg foo src', 'egrep -R foo notes src',
+                          'fgrep --recursive foo src/', 'rtk grep -r foo src', 'rg -t x foo src',
+                          'grep -rn --include=*.bb foo src', "rg -g '*.md' -g '*.bb' foo src", "rg -g '!*.md' foo src")
+        self.assertDenies('./ holds indexed files (alpha)', 'grep -rn foo .')
+
+    def test_globs_that_match_no_indexed_file_pass(self):
+        self.assertPasses('grep -rn --include=*.md foo src', "grep -rn --include '*.md' foo src",
+                          "rg -g '*.md' foo src",
+                          "rg -g'*.md' --glob='*.txt' foo src", "rg --glob '!*.bb' foo src")
+
+    def test_the_pattern_of_a_grep_is_not_read(self):
+        self.assertPasses('grep main.aa notes/a.md', 'grep -rn src notes', 'rg src notes', 'grep -rn -m 1 src notes',
+                          'grep -e main.aa notes/a.md', 'grep --regexp main.aa notes/a.md', 'rg --files src')
+
+    def test_a_pattern_option_leaves_every_word_an_operand(self):
+        self.assertDenies('main.aa is indexed (alpha)', 'grep -e foo main.aa', 'grep -efoo main.aa',
+                          'grep -ne foo main.aa', 'grep --regexp=foo main.aa', 'grep --regexp foo main.aa',
+                          'grep -f notes/a.md main.aa', 'grep --file=notes/a.md main.aa')
+
+    def test_commands_that_read_no_code_pass(self):
+        self.assertPasses("cat > notes/a.md <<'EOF'\ngrep foo main.aa\nEOF\nwc -l notes/a.md",
+                          'for f in scripts/*.sh; do bash -n "$f"; done', 'cat notes/a.md', 'echo x > main.aa',
+                          'cat notes/a.md > main.aa', 'cat notes/a.md 2>> main.aa', 'cat "$f"', 'cat *.aa', 'cat `x`',
+                          'cat src', 'grep foo src', 'read main.aa', 'echo cat main.aa', 'ls src', 'rtk', 'A=1',
+                          'codegraph status', '', '   ', 'cat "main.aa')
+
+    def test_known_limits_pass(self):
+        self.assertPasses('cd src/core && cat store.bb', 'rg foo', 'grep -rn foo', 'cat < main.aa')
+
+    def test_a_command_of_the_profile_passes(self):
+        self.assertDenies('src/ holds indexed files (beta)', self.CHECK)
+        self.write('.claude/profile/implementation.md', '# Checks\nRun `! %s` (final QA), then `ls`.\n' % self.CHECK)
+        self.assertPasses(self.CHECK, '! ' + self.CHECK, self.CHECK.replace(' ', '  ', 1))
+        self.assertDenies('src/ holds indexed files (beta)', self.CHECK + ' src/core')
+
+    def test_codegraph_explore_unlocks(self):
+        self.assertDenies('main.aa is indexed (alpha)', 'cat main.aa && codegraph explore -p . "x"', 'cat main.aa')
+        self.assertPasses('codegraph explore -p . "x"', 'cat main.aa')
+
+    def test_codegraph_explore_unlocks_the_rest_of_its_command(self):
+        self.assertPasses('rtk codegraph explore -p . "x" && cat main.aa', 'rg foo src')
+
+    def test_a_second_query_renews_the_stamp(self):
+        self.assertPasses('codegraph explore x')
+        stamp = os.path.join(self.cache, 'guard', 's-1')
+        old = os.stat(stamp).st_mtime - 500
+        os.utime(stamp, (old, old))
+        self.assertPasses('codegraph explore y')
+        self.assertGreater(os.stat(stamp).st_mtime, old + 400)
+
+    def test_a_command_that_is_no_text_passes(self):
+        self.assertPass(self.bash(['cat', 'main.aa']))
 
 
 if __name__ == '__main__':
