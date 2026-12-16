@@ -23,8 +23,10 @@ ENV_IGNORE = '.env\n.env.*\n'  # required by check.py since pending-021-070-28
 def run(root, *extra, env=None):
     # git answers from the repository alone: no global ignore of the machine (a test of one passes its own XDG_CONFIG_HOME)
     alone = {'GIT_CONFIG_GLOBAL': os.devnull, 'GIT_CONFIG_NOSYSTEM': '1', 'XDG_CONFIG_HOME': tempfile.mkdtemp()}
-    p = subprocess.run([sys.executable, '-I', SCRIPT, '--root', root, '--plugin-root', PLUGIN, '--json', *extra],
-                       capture_output=True, text=True, env={**os.environ, 'WH_CACHE_DIR': tempfile.mkdtemp(), **alone, **(env or {})})
+    # no plugin record of the machine the tests run on (a test of one passes its own CLAUDE_CODE_PLUGIN_CACHE_DIR)
+    plugins = {'CLAUDE_CODE_PLUGIN_CACHE_DIR': tempfile.mkdtemp()}
+    p = subprocess.run([sys.executable, '-I', SCRIPT, '--root', root, '--plugin-root', PLUGIN, '--json', *extra], capture_output=True,
+                       text=True, env={**os.environ, 'WH_CACHE_DIR': tempfile.mkdtemp(), **alone, **plugins, **(env or {})})
     return p.returncode, {(it['item'], it['estado']) for it in json.loads(p.stdout)}, json.loads(p.stdout)
 
 
@@ -365,6 +367,36 @@ class ChecarTest(unittest.TestCase):
         for ok in ("'/^##", '/,/^', 'generated', ')"', 'gone.js)'):
             self.assertNotIn(ok, link['detalhe'])
 
+    def test_links_tell_a_path_from_a_slash_word(self):
+        repo = os.path.join(self.tmp, 'repo')
+        shutil.copytree(DEMO, repo)
+        self.write(repo, 'src/x.py', '\n')
+        self.write(repo, 'app/(auth)/login/page.tsx', '\n')
+        self.write(repo, 'docs/here.md', '\n')
+
+        def absent(line):
+            self.write(repo, 'CLAUDE.md', line + '\n')
+            _, _, itens = run(repo)
+            link = next(it for it in itens if it['item'] == 'links')
+            return sorted(p[len('CLAUDE.md → '):] for p in link['detalhe'].split(': ', 1)[-1].split('; ')
+                          if p.startswith('CLAUDE.md → '))  # the demo profiles cite absent paths of their own
+        self.assertEqual(absent('Answer `yes/no`, `and/or`, on `2026/12/15`, `3/4` done; see `src/x.py.`; '
+                                'run `OUT=src/x.py make`; repo `Walter-Dalla/wh-harness`; `app/(auth)/login/page.tsx`.'), [])
+        self.assertEqual(absent('`src/absent.py` `OUT=src/absent.py` `docs/absent` `app/(auth)/logout/page.tsx` `"src/absent.py"`'),
+                         ['app/(auth)/logout/page.tsx', 'docs/absent', 'src/absent.py'])
+        self.assertEqual(absent('`OUT=src/absent.py`'), ['src/absent.py'])
+        self.assertEqual(absent('`"src/absent.py"`'), ['src/absent.py'])
+
+    def test_old_skill_names_are_shadow_folders(self):
+        repo = os.path.join(self.tmp, 'repo')
+        for old in ('adotar', 'limpeza', 'perfil', 'brainstorm'):
+            self.write(repo, '.claude/skills/%s/SKILL.md' % old, 'x\n')
+        _, _, itens = run(repo)
+        self.assertEqual(sorted(it['detalhe'] for it in itens if it['item'] == 'old skill' and it['estado'] == 'WARN'), [
+            '.claude/skills/adotar is the old name of /wh:adopt: facts into the profile, then git rm -r',
+            '.claude/skills/limpeza is the old name of /wh:cleanup: facts into the profile, then git rm -r',
+            '.claude/skills/perfil is the old name of /wh:profile: facts into the profile, then git rm -r'])
+
     def test_guardrail_warns_without_ci_or_pre_commit(self):
         def guardrail(root):
             code, _, itens = run(root)
@@ -414,6 +446,128 @@ class ChecarTest(unittest.TestCase):
         os.makedirs(bare)
         code, pares, itens = run(bare)
         self.assertIn(('git', 'WARN'), pares)
+
+    def test_dash_with_a_reason_or_a_source_does_not_warn(self):
+        repo = os.path.join(self.tmp, 'repo')
+        self.write(repo, '.claude/profile/_common.md', '# Common\n\n## Alone\n—\n\n## Spaces\n—  \t\n\n## Blank\n\n—\n\n'
+                   '## Reason\n— (no service) [owner]\n\n## Source\n— [owner]\n\n## Text\nSome fact [owner]\n')
+        _, _, itens = run(repo)
+        dashes = [it['detalhe'] for it in itens if it['item'] == 'profile _common' and it['detalhe'].startswith('sections —')]
+        self.assertEqual(dashes, ['sections —: Alone, Spaces, Blank'])
+
+    def test_profile_size_counts_characters_and_names_who_cites_each_section(self):
+        plugin = os.path.join(self.tmp, 'plugin')
+        self.write(plugin, 'skills/implementation/PROFILE.md', '```markdown\n## Tests\n```\n')
+        self.write(plugin, 'skills/implementation/SKILL.md', 'Read profile § Notes.\n')
+        self.write(plugin, 'skills/implementation/LANES.md', 'Run profile § Tests and § Checks.\n')
+        self.write(plugin, 'skills/other/SKILL.md', 'Not this one: profile § Extra.\n')
+        self.write(plugin, 'agents/impl-dev.md', 'The profile § Tests, then `_common` § Git.\n')
+        repo = os.path.join(self.tmp, 'repo')
+
+        def size(name):
+            _, _, itens = run(repo, '--plugin-root', plugin)
+            return [it['detalhe'] for it in itens if it['item'] == 'profile ' + name and 'characters' in it['detalhe']]
+        self.write(repo, '.claude/profile/implementation.md', '## Tests\n' + 'x\n' * 70)
+        self.assertEqual(size('implementation'), [])  # over 60 lines, under 4500 characters
+        self.write(repo, '.claude/profile/implementation.md', '# Profile\n\n## Tests\n' + 't' * 1999 + '\n## Checks\n' + 'c' * 1499
+                   + '\n## Build\n' + 'b' * 999 + '\n## Notes\n' + 'n' * 99 + '\n## Extra\n' + 'x' * 9 + '\n')
+        self.write(repo, '.claude/profile/_common.md', '## Git\n' + 'g' * 3000 + '\n')
+        self.assertEqual(size('implementation'), [
+            '4667 characters (target ≤ 4500); largest sections: Tests 2009 (cited by impl-dev, implementation/LANES), '
+            'Checks 1510 (cited by implementation/LANES), Build 1009 (cited by nobody); cited by no skill or agent: Build, Extra'])
+        self.assertEqual(size('_common'), [
+            '3008 characters (target ≤ 3000); largest sections: Git 3008 (cited by impl-dev); cited by no skill or agent: —'])
+
+    def test_accepted_list_turns_warn_and_missing_into_accepted(self):
+        repo = os.path.join(self.tmp, 'repo')
+        shutil.copytree(DEMO, repo)
+        self.write(repo, '.claude/settings.json', json.dumps(SETTINGS))
+        self.write(repo, '.gitignore', '.codegraph/\n/retro/\n/pending/\n' + ENV_IGNORE)
+        self.copy_agents(repo)
+
+        def accept(value):
+            self.write(repo, '.claude/profile/check.json', value if isinstance(value, str) else json.dumps(value))
+            code, _, itens = run(repo)
+            return code, itens
+
+        def state(itens, item):
+            return sorted({it['estado'] for it in itens if it['item'] == item})
+
+        def notes(itens):
+            return [it['detalhe'] for it in itens if it['item'] == 'check.json']
+        # without CLAUDE.md the only MISSING is the repo map: accepted, the exit is 0
+        code, itens = accept({'accepted': ['repo map', 'guardrail: no CI workflow', 'guardrail: something else', 'nope', 1, {'a': 1}]})
+        self.assertEqual(code, 0, itens)
+        self.assertEqual(state(itens, 'repo map'), ['ACCEPTED'])
+        self.assertEqual(state(itens, 'guardrail'), ['ACCEPTED'])
+        self.assertEqual(notes(itens), ['accepted entry matches no line: guardrail: something else',
+                                        'accepted entry matches no line: nope', 'accepted entry matches no line: 1',
+                                        'accepted entry matches no line: {"a": 1}'])
+        self.assertEqual(state(itens, 'check.json'), ['WARN'])
+        # an OUTDATED line is never accepted
+        self.write(repo, '.claude/agents/Explore.md', '---\nname: Explore\n---\n<!-- wh-template: explore 0 -->\nold\n')
+        code, itens = accept({'accepted': ['repo map', 'agents']})
+        self.assertEqual(code, 1)
+        self.assertIn('OUTDATED', state(itens, 'agents'))
+        self.assertNotIn('ACCEPTED', state(itens, 'agents'))
+        self.copy_agents(repo)
+        # the three bad shapes: nothing accepted, one warning
+        bad = 'not an object with a list under "accepted": nothing accepted'
+        for value in ('{nope', [1], {'accepted': 'repo map'}):
+            code, itens = accept(value)
+            self.assertEqual(code, 1, value)
+            self.assertEqual(state(itens, 'repo map'), ['MISSING'])
+            self.assertEqual(notes(itens), [bad])
+        # absent file: no line; the text summary counts the accepted lines only when there are some
+        os.remove(os.path.join(repo, '.claude', 'profile', 'check.json'))
+        self.assertEqual(notes(run(repo)[2]), [])
+        alone = {'GIT_CONFIG_GLOBAL': os.devnull, 'GIT_CONFIG_NOSYSTEM': '1', 'XDG_CONFIG_HOME': self.tmp,
+                 'CLAUDE_CODE_PLUGIN_CACHE_DIR': os.path.join(self.tmp, 'no-plugins')}
+
+        def summary():
+            out = subprocess.run([sys.executable, '-I', SCRIPT, '--root', repo, '--plugin-root', PLUGIN],
+                                 capture_output=True, text=True, env={**os.environ, **alone}).stdout
+            return out.splitlines()[-1]
+        self.assertNotIn('ACCEPTED', summary())
+        self.write(repo, '.claude/profile/check.json', json.dumps({'accepted': ['repo map']}))
+        self.assertRegex(summary(), r'^0 MISSING, 0 OUTDATED, \d+ WARN, 1 ACCEPTED$')
+
+    def test_plugin_version_against_the_marketplace_record(self):
+        import datetime
+        plugin = os.path.join(self.tmp, 'plugin')
+        self.write(plugin, '.claude-plugin/plugin.json', json.dumps({'name': 'wh', 'version': '0.9.1'}))
+        market = os.path.join(self.tmp, 'market')
+        self.write(market, '.claude-plugin/marketplace.json', json.dumps({'plugins': [{'name': 'wh', 'source': './plugins/wh'}]}))
+        cache = os.path.join(self.tmp, 'cache')
+        os.makedirs(cache)
+        repo = os.path.join(self.tmp, 'repo')
+        os.makedirs(repo)
+
+        def lines(theirs, kind='directory', stamp='2026-01-01T10:00:00.000Z'):
+            if theirs is not None:
+                self.write(market, 'plugins/wh/.claude-plugin/plugin.json', json.dumps({'name': 'wh', 'version': theirs}))
+                source = {'source': kind, 'repo' if kind == 'github' else 'path': 'x'}
+                self.write(cache, 'known_marketplaces.json', json.dumps(
+                    {'wh-harness': {'source': source, 'installLocation': market, 'lastUpdated': stamp}}))
+            _, _, itens = run(repo, '--plugin-root', plugin, env={'CLAUDE_CODE_PLUGIN_CACHE_DIR': cache})
+            return [(it['estado'], it['item'], it['detalhe']) for it in itens if it['item'] in ('plugin', 'marketplace')]
+        self.assertEqual(lines(None), [])  # no record: CI, a checkout run by hand
+        self.assertEqual(lines('0.9.1'), [('OK', 'plugin', '0.9.1')])
+        self.assertEqual(lines('0.10.0'), [('OUTDATED', 'plugin', '0.9.1 in use, the marketplace has 0.10.0: '
+                                                                  'claude plugin update wh@wh-harness, then a new session')])
+        today = datetime.date.today().isoformat()
+        self.assertEqual(lines('0.9.1', 'github', today + 'T08:00:00.000Z'),
+                         [('OK', 'plugin', '0.9.1 (marketplace copy of %s)' % today)])
+        self.assertEqual(lines('0.9.0', 'github', '2000-01-02T08:00:00.000Z'), [
+            ('OK', 'plugin', '0.9.1 (marketplace copy of 2000-01-02)'),
+            ('WARN', 'plugin', 'marketplace copy last refreshed 2000-01-02: claude plugin marketplace update wh-harness')])
+        self.write(repo, '.claude/settings.json', json.dumps(SETTINGS))  # declares github
+        self.assertEqual(lines('0.9.1'), [('OK', 'plugin', '0.9.1'),
+                                          ('WARN', 'marketplace', 'the project declares github, this machine reads directory')])
+        self.write(market, '.claude-plugin/marketplace.json', '{nope')
+        self.assertEqual(lines('0.9.1'), [])
+        self.write(cache, 'known_marketplaces.json', '{nope')
+        self.assertEqual(lines(None), [])
 
 
 if __name__ == '__main__':

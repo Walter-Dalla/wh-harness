@@ -1,12 +1,14 @@
 #!/usr/bin/env python3
 """Adoption diagnosis of the `wh` harness in a repository: what exists, what is missing, what is off the template.
 
-Deterministic, stdlib only, never writes to the repo. One line per item: `OK | MISSING | OUTDATED | WARN  <item>  <detail>`.
+Deterministic, stdlib only, never writes to the repo. One line per item: `OK | MISSING | OUTDATED | WARN | ACCEPTED  <item>  <detail>`
+(ACCEPTED: a WARN or MISSING line the owner listed in `.claude/profile/check.json`).
 Exits with 1 when there is any MISSING or OUTDATED, 0 otherwise.
 
 Usage:
   check.py [--root DIR] [--plugin-root DIR] [--json]
 """
+import datetime
 import glob
 import json
 import os
@@ -19,12 +21,17 @@ import tempfile
 HERE = os.path.dirname(os.path.abspath(__file__))
 DEFAULT_PLUGIN = os.path.abspath(os.path.join(HERE, '..', '..', '..'))
 PROFILE_DIR = os.path.join('.claude', 'profile')
-LIMIT_COMMON, LIMIT_SKILL = 40, 60
+LIMIT_COMMON, LIMIT_SKILL = 3000, 4500  # characters
+# a citation of a profile section, chained `§ A and § B` included (the reading of tests/test_refs.py)
+CITE = re.compile(r'(profile|Profile|_common)`?\s+§\s+')
+CHAIN = re.compile(r'(?:\s*\([^)]*\))?\s*(?:,|and|or)\s+§\s+')
 MARKETPLACE, PLUGIN_ID = 'wh-harness', 'wh@wh-harness'
+STALE_DAYS = 30  # a github or git marketplace copy older than this warns
 CONTEXT_KEYS = {'glossario', 'features', 'indice_features', 'codegraph', 'class_name_globs', 'max_features',
                 'max_termos', 'max_simbolos', 'max_interage', 'min_score', 'min_prompt', 'max_chars', 'idioma',
                 'secoes'}
 NO_PROFILE = {'profile', 'retro', 'adopt', 'quick', 'pending', 'plan', 'secrets-audit'}
+OLD_SKILLS = {'adotar': 'adopt', 'limpeza': 'cleanup', 'perfil': 'profile'}
 AGENTS_DIR = os.path.join('.claude', 'agents')
 TEMPLATE_MARK = re.compile(r'<!--\s*wh-template:\s*(\S+)\s+(\d+)\s*-->')
 COMMAND_KEYS = ('build', 'suite', 'typecheck', 'service', 'health')
@@ -57,11 +64,67 @@ def template(path):
     return headings(m.group(1) if m else text)
 
 
+def load(path):
+    """The JSON of a file, or None when it is absent, unreadable or not JSON."""
+    try:
+        text = read(path)
+        return None if text is None else json.loads(text)
+    except ValueError:
+        return None
+
+
+def version_of(path):
+    """`version` of a plugin.json as a tuple of its integers, with its text; None when absent or of another shape."""
+    cfg = load(path)
+    ver = cfg.get('version') if isinstance(cfg, dict) else None
+    if not isinstance(ver, str) or not re.search(r'\d', ver):
+        return None
+    return tuple(int(n) for n in re.findall(r'\d+', ver)), ver
+
+
+def word(w):
+    """The path candidate of a word of a backticked span: the punctuation glued to its ends and a sentence's period off,
+    the value of a `NAME=value`."""
+    w = w.strip(EDGE)
+    if w.endswith('.'):
+        w = w[:-1]
+    m = re.match(r'[A-Za-z_][A-Za-z0-9_]*=(.*)$', w)
+    return m.group(1).strip(EDGE) if m else w
+
+
+def balanced(w):
+    """True when the parentheses of `w` open and close in order (`app/(auth)/x.tsx`); none counts as balanced."""
+    depth = 0
+    for ch in w:
+        depth += {'(': 1, ')': -1}.get(ch, 0)
+        if depth < 0:
+            return False
+    return depth == 0
+
+
+def sections(text):
+    """(name, characters) of each `## ` section, from its heading line to the next one or the end."""
+    marks = list(re.finditer(r'^## (.+)$', text, re.M))
+    ends = [m.start() for m in marks[1:]] + [len(text)]
+    return [(m.group(1).strip(), end - m.start()) for m, end in zip(marks, ends)]
+
+
+def longest(rest, names):
+    """The longest of `names` that `rest` starts with, in full (ending at a word boundary)."""
+    best = None
+    for name in names:
+        if rest.lower().startswith(name.lower()) and not rest[len(name):len(name) + 1].isalnum():
+            if best is None or len(name) > len(best):
+                best = name
+    return best
+
+
 class Check:
     def __init__(self, root, plugin):
         self.root, self.plugin = root, plugin
         self.items = []
         self._names = None
+        self._readers = None
 
     def add(self, state, item, detail=''):
         self.items.append({'estado': state, 'item': item, 'detalhe': detail})
@@ -101,15 +164,67 @@ class Check:
             self.add('OK', 'profile ' + name)
         if name == 'implementation' and 'Commands' in headings(text):
             self.commands(text, name)
-        lines = len(text.splitlines())
-        if lines > limit:
-            self.add('WARN', 'profile ' + name, '%d lines (target ≤ %d): the excess becomes a repo doc' % (lines, limit))
+        if len(text) > limit:
+            self.add('WARN', 'profile ' + name, self.size(text, limit, name))
         inferred = text.count('[inferred]')
         if inferred:
             self.add('WARN', 'profile ' + name, '%d [inferred] line(s) to confirm with the owner' % inferred)
-        empty = [s for s in headings(text) if re.search(r'^## %s\n+—' % re.escape(s), text, re.M)]
+        # only the dash alone: `— (no service) [owner]` is a decided absence, not an empty section
+        empty = [s for s in headings(text) if re.search(r'^## %s\n+—[ \t]*$' % re.escape(s), text, re.M)]
         if empty:
             self.add('WARN', 'profile ' + name, 'sections —: ' + ', '.join(empty))
+
+    def size(self, text, limit, name):
+        """Detail of a profile over its size: the three largest sections with who cites each, then the sections nobody cites.
+        Only who names a section: `impl-dev` and `impl-qa` read both profile files whole."""
+        secs = sections(text)
+        cited = self.cited(name, [s for s, _ in secs])
+        largest = sorted(secs, key=lambda sec: -sec[1])[:3]
+        parts = ['%s %d (cited by %s)' % (s, n, ', '.join(sorted(cited.get(s, ()))) or 'nobody') for s, n in largest]
+        nobody = [s for s, _ in secs if not cited.get(s)]
+        return '%d characters (target ≤ %d); largest sections: %s; cited by no skill or agent: %s' % (
+            len(text), limit, ', '.join(parts), ', '.join(nobody) or '—')
+
+    def readers(self):
+        """(reader, skill, lines) of every `agents/*.md` and `skills/*/*.md` of the plugin but the templates, read once;
+        skill = the folder under `skills/`, `implementation` for an agent (the agents are that skill's)."""
+        if self._readers is None:
+            self._readers = []
+            paths = glob.glob(os.path.join(self.plugin, 'agents', '*.md')) + glob.glob(os.path.join(self.plugin, 'skills', '*', '*.md'))
+            for path in sorted(paths):
+                if os.path.basename(path) in ('PROFILE.md', 'COMMON.md'):
+                    continue
+                parts = os.path.relpath(path, self.plugin).replace(os.sep, '/')[:-len('.md')].split('/')
+                try:
+                    text = read(path)
+                except ValueError:  # not UTF-8: no citation read from it
+                    text = None
+                if text is not None:
+                    skill = 'implementation' if parts[0] == 'agents' else parts[1]
+                    self._readers.append(('/'.join(parts[1:]), skill, text.splitlines()))
+        return self._readers
+
+    def cited(self, name, names):
+        """{section: {reader}} of the profile `name` (`_common` or a skill): `_common § X` anywhere counts for `_common`,
+        `profile § X` counts for the skill whose folder holds the citing file (and for implementation from an agent)."""
+        out = {}
+        for reader, skill, lines in self.readers():
+            for line in lines:
+                for m in CITE.finditer(line):
+                    if (name != '_common') if m.group(1) == '_common' else (skill != name):
+                        continue
+                    pos = m.end()
+                    while True:
+                        sec = longest(line[pos:], names)
+                        if sec is None:
+                            break
+                        out.setdefault(sec, set()).add(reader)
+                        pos += len(sec)
+                        chain = CHAIN.match(line, pos)
+                        if not chain:
+                            break
+                        pos = chain.end()
+        return out
 
     def commands(self, text, name):
         """§ Commands: one `<key>: `<command>`` (or `—`) line per key; build and suite judged by their exit code."""
@@ -146,6 +261,10 @@ class Check:
         for skill in self.skills():
             if os.path.isdir(self.p('.claude', 'skills', skill)):
                 self.add('WARN', 'old skill', '.claude/skills/%s shadows /wh:%s: facts into the profile, then git rm -r' % (skill, skill))
+        # the names before 0.7.0; `brainstorm` (removed, no successor) is left out: a project may own a skill of that name
+        for old, new in OLD_SKILLS.items():
+            if os.path.isdir(self.p('.claude', 'skills', old)):
+                self.add('WARN', 'old skill', '.claude/skills/%s is the old name of /wh:%s: facts into the profile, then git rm -r' % (old, new))
 
     def context(self):
         path = self.p(PROFILE_DIR, 'context.json')
@@ -202,6 +321,53 @@ class Check:
             self.add('OK', 'settings.json', 'plugin declared')
         else:
             self.add('MISSING', 'settings.json', 'missing: ' + ', '.join(n for n, ok in (('extraKnownMarketplaces.' + MARKETPLACE, ok_mkt), ('enabledPlugins.' + PLUGIN_ID, ok_plg)) if not ok))
+
+    def plugin_record(self):
+        """(kind, lastUpdated, marketplace version) of this machine's `wh-harness` record, or None (no record, a file
+        unreadable or of another shape, a source that is not a relative path)."""
+        base = os.environ.get('CLAUDE_CODE_PLUGIN_CACHE_DIR') or os.path.join(os.path.expanduser('~'), '.claude', 'plugins')
+        known = load(os.path.join(base, 'known_marketplaces.json'))
+        rec = known.get(MARKETPLACE) if isinstance(known, dict) else None
+        if not isinstance(rec, dict) or not isinstance(rec.get('source'), dict) or not isinstance(rec.get('installLocation'), str):
+            return None
+        kind, where = rec['source'].get('source'), rec['installLocation']
+        market = load(os.path.join(where, '.claude-plugin', 'marketplace.json'))
+        plugins = market.get('plugins') if isinstance(market, dict) else None
+        entry = next((p for p in plugins if isinstance(p, dict) and p.get('name') == 'wh'), None) if isinstance(plugins, list) else None
+        src = entry.get('source') if entry else None
+        if not isinstance(kind, str) or not isinstance(src, str) or os.path.isabs(src):
+            return None
+        theirs = version_of(os.path.join(where, src, '.claude-plugin', 'plugin.json'))
+        stamp = rec.get('lastUpdated')
+        return (kind, stamp if isinstance(stamp, str) else '', theirs) if theirs else None
+
+    def plugin_version(self):
+        """The plugin version in use against the marketplace copy this machine reads (no record = no line)."""
+        mine, rec = version_of(os.path.join(self.plugin, '.claude-plugin', 'plugin.json')), self.plugin_record()
+        if not mine or not rec:
+            return
+        kind, stamp, theirs = rec
+        remote = kind in ('github', 'git')
+        if mine[0] < theirs[0]:
+            self.add('OUTDATED', 'plugin', '%s in use, the marketplace has %s: claude plugin update %s, then a new session' % (
+                mine[1], theirs[1], PLUGIN_ID))
+        elif remote and stamp:
+            self.add('OK', 'plugin', '%s (marketplace copy of %s)' % (mine[1], stamp[:10]))
+        else:
+            self.add('OK', 'plugin', mine[1])
+        try:
+            day = datetime.date.fromisoformat(stamp[:10])
+        except ValueError:
+            day = None
+        if remote and day and (datetime.date.today() - day).days > STALE_DAYS:
+            self.add('WARN', 'plugin', 'marketplace copy last refreshed %s: claude plugin marketplace update %s' % (stamp[:10], MARKETPLACE))
+        cfg = load(self.p('.claude', 'settings.json'))
+        declared = cfg.get('extraKnownMarketplaces') if isinstance(cfg, dict) else None
+        declared = declared.get(MARKETPLACE) if isinstance(declared, dict) else None
+        declared = declared.get('source') if isinstance(declared, dict) else None
+        declared = declared.get('source') if isinstance(declared, dict) else None
+        if isinstance(declared, str) and declared != kind:
+            self.add('WARN', 'marketplace', 'the project declares %s, this machine reads %s' % (declared, kind))
 
     def ignore_git(self):
         """What git says of each probe: {key: (state, source)}, state `repo` (a rule of a `.gitignore` of the repository),
@@ -365,11 +531,15 @@ class Check:
                 continue
             # a span with spaces (a command) is split: each word goes through the same filter as a single token,
             # without the punctuation glued to its ends (`"$(ls src/x)"` cites `src/x`)
-            words = {w.strip(EDGE) for span in re.findall(r'`([^`\n]+)`', text) for w in span.split()}
+            words = {word(w) for span in re.findall(r'`([^`\n]+)`', text) for w in span.split()}
             for tok in words:
-                if not tok or re.search(r'[\'"()^]', tok):  # still a quote, a parenthesis or a caret: shell or regex text
+                if not tok or re.search(r'[\'"^]', tok) or not balanced(tok):  # shell or regex text
                     continue
-                if not re.search(r'[/\\]|\.(md|json|ya?ml|toml|sh|py|cs|ts|js|csproj|sln)$', tok) or re.search(r'[<>*$§{}|…]|^https?:|^[-./~]', tok):
+                ext = re.search(r'\.(md|json|ya?ml|toml|sh|py|cs|ts|js|csproj|sln)$', tok)
+                if not re.search(r'[/\\]', tok) and not ext or re.search(r'[<>*$§{}|…]|^https?:|^[-./~]', tok):
+                    continue
+                # a slash word with no listed extension (`yes/no`, `3/4`, `owner/repo`) is a path only from a root entry
+                if not ext and not os.path.exists(self.p(re.split(r'[/\\]', tok)[0])):
                     continue
                 if tok.strip('/') in ('pending', 'retro'):  # local to the clone (gitignored): absent in a fresh one
                     continue
@@ -419,13 +589,45 @@ class Check:
         self.shadow()
         self.context()
         self.settings()
+        self.plugin_version()  # `plugin()` in the plan: `self.plugin` is the plugin root
         self.gitignore()
         self.guardrail()
         self.secrets()
         self.codegraph()
         self.links()
         self.agents()
+        self.accepted()
         return self.items
+
+    def accepted(self):
+        """`.claude/profile/check.json` `{"accepted": [...]}`: an entry `<item>` or `<item>: <start of the detail>` turns the
+        `WARN` and `MISSING` lines it matches into `ACCEPTED` (the owner's decision); `OUTDATED` and `OK` stay."""
+        try:
+            text = read(self.p(PROFILE_DIR, 'check.json'))
+        except ValueError:  # not UTF-8
+            text = ''
+        if text is None:
+            return
+        try:
+            cfg = json.loads(text)
+        except ValueError:
+            cfg = None
+        entries = cfg.get('accepted') if isinstance(cfg, dict) else None
+        if not isinstance(entries, list):
+            self.add('WARN', 'check.json', 'not an object with a list under "accepted": nothing accepted')
+            return
+        unmatched = []
+        for entry in entries:
+            # an ACCEPTED line still counts as matched: two entries may name the same line
+            hits = [it for it in self.items if it['estado'] in ('WARN', 'MISSING', 'ACCEPTED') and isinstance(entry, str) and (
+                it['item'] == entry or (': ' in entry and it['item'] == entry.split(': ', 1)[0]
+                                        and it['detalhe'].startswith(entry.split(': ', 1)[1])))]
+            for it in hits:
+                it['estado'] = 'ACCEPTED'
+            if not hits:
+                unmatched.append(entry if isinstance(entry, str) else json.dumps(entry))
+        for entry in unmatched:
+            self.add('WARN', 'check.json', 'accepted entry matches no line: ' + entry)
 
 
 def main(argv):
@@ -440,7 +642,8 @@ def main(argv):
         for it in items:
             print('%-8s  %-22s %s' % (it['estado'], it['item'], it['detalhe']))
         count = lambda state: sum(1 for it in items if it['estado'] == state)  # noqa: E731
-        print('%d MISSING, %d OUTDATED, %d WARN' % (count('MISSING'), count('OUTDATED'), count('WARN')))
+        accepted = ', %d ACCEPTED' % count('ACCEPTED') if count('ACCEPTED') else ''
+        print('%d MISSING, %d OUTDATED, %d WARN%s' % (count('MISSING'), count('OUTDATED'), count('WARN'), accepted))
     return 1 if any(it['estado'] in ('MISSING', 'OUTDATED') for it in items) else 0
 
 
