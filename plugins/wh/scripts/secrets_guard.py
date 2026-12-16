@@ -338,12 +338,12 @@ def _brace_end(text, j):
 
 def _closing(text, j, arithmetic=False):
     """(index after the `)` that closes a substitution whose body starts at `j`, True), or (len(text), False).
-    Parentheses inside quotes, inside a parameter expansion `${ … }` or inside a heredoc body do not count. Inside an arithmetic, from a `((` (with or without
-    `$`) up to its matching `))`, or from a `$[` up to its matching `]`, a `<<` is a shift, not a heredoc;
-    `arithmetic`: the body is one (`$(( … ))`). A here-string `<<<` is one token. Outside quotes and outside an
-    arithmetic, a `#` that starts a word skips to the end of its line (a comment), and between an unquoted word `case`
-    and its `esac` a `)` at the parenthesis level of that `case` ends a pattern, not the substitution (a stack, for
-    nested `case` statements)."""
+    Parentheses inside quotes, inside a parameter expansion `${ … }` or inside a heredoc body do not count. Inside an
+    arithmetic, from a `((` (with or without `$`) up to its matching `))`, or from a `$[` up to its matching `]`, a
+    `<<` is a shift, not a heredoc; `arithmetic`: the body is one (`$(( … ))`). A here-string `<<<` is one token.
+    Outside quotes and outside an arithmetic, a `#` that starts a word skips to the end of its line (a comment), and
+    between an unquoted word `case` and its `esac` a `)` at the parenthesis level of that `case` ends a pattern, not
+    the substitution (a stack, for nested `case` statements)."""
     n, level, double = len(text), 1, False
     arith = 0 if arithmetic else None  # the level at which the open arithmetic ends
     square = 0  # depth of brackets inside an open `$[ … ]`
