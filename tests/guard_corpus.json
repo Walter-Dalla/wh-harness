@@ -30,5 +30,10 @@
   {"command": "echo \"$((cd /tmp) ; git commit --no-verify -m x)\"", "verdict": "deny", "why": "item 9 and QA-final-05: $(( that is no arithmetic is a substitution holding a subshell"},
   {"command": "echo $((cd /tmp) ; git commit --no-verify -m x)", "verdict": "deny", "why": "item 9: the same unquoted"},
   {"command": "echo \"$(echo \"$((cd /tmp) ; git commit --no-verify -m x)\")\"", "verdict": "deny", "why": "item 9: the same nested in an outer $( )"},
-  {"command": "echo $((1<<2))", "verdict": "pass", "why": "item 9 control: a shift in an arithmetic read again opens no heredoc"}
+  {"command": "echo $((1<<2))", "verdict": "pass", "why": "item 9 control: a shift in an arithmetic read again opens no heredoc"},
+  {"command": "echo \"$((cd /tmp) ; case a in a) git commit --no-verify -m x;; esac)\"", "verdict": "deny", "why": "QA-guard-01: a case pattern inside a $(( that is no arithmetic"},
+  {"command": "echo \"$((cd /tmp) ; echo hi # a ) b\ngit commit --no-verify -m x)\"", "verdict": "deny", "why": "QA-guard-01: a comment inside a $(( that is no arithmetic"},
+  {"command": "echo \"$(echo $((cd /tmp) ; case a in a) git commit --no-verify -m x;; esac))\"", "verdict": "deny", "why": "QA-guard-01: the case form nested unquoted in an outer $( )"},
+  {"command": "echo \"$((1<<2)) $(( (1 + 2) * 3 ))\" && echo \"$(echo $((4 << 1)))\"", "verdict": "pass", "why": "QA-guard-01 control: real arithmetics, alone and nested, stay arithmetics"},
+  {"command": "echo \"$(echo $((1<<2)) # a ) b\ngit commit --no-verify -m x)\"", "verdict": "deny", "why": "QA-guard-01 control: a real arithmetic ends where its )) is, the comment after it still holds"}
 ]

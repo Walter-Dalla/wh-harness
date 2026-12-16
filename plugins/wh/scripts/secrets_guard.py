@@ -320,8 +320,10 @@ def _closing(text, j, arithmetic=False):
         elif c == '"':
             double = not double
             j += 1
+        elif text.startswith('$(', j):
+            j = _dollar_paren(text, j)[0]  # a nested substitution, quoted or not, as one unit
         elif double:
-            j = _closing(text, j + 2, text.startswith('$((', j))[0] if text.startswith('$(', j) else j + 1
+            j += 1
         elif c == "'":
             end = text.find("'", j + 1)
             j = n if end < 0 else end + 1
@@ -357,6 +359,18 @@ def _closing(text, j, arithmetic=False):
     return n, False
 
 
+def _dollar_paren(text, i):
+    """(index after the `)` that closes the `$(` or `$((` at `text[i]`, True), or (len(text), False). A `$((` is an
+    arithmetic when the `(` after `$(` closes right before the final `)` (`$((1 << 2))`, `$(( (1 + 2) * 3 ))`): read
+    as one, a `<<` there is a shift. Otherwise bash runs it as a command substitution whose body starts with a
+    subshell (`$((cd /tmp) ; …)`): read as commands, so the comment and `case` rules of `_closing` hold in it."""
+    if text.startswith('$((', i):
+        end, closed = _closing(text, i + 3, True)
+        if closed and text.startswith(')', end):
+            return end + 1, True
+    return _closing(text, i + 2)
+
+
 def _substitutions(text):
     """The command substitutions the shell would run in `text`: the text between backquotes and inside `$( … )` or
     `$(( … ))`, unquoted or inside double quotes, and inside an unquoted `<( … )` or `>( … )`. Single quotes, a comment and the
@@ -380,7 +394,7 @@ def _substitutions(text):
         elif text.startswith('$(', i) or (not double and c in '<>' and text.startswith('(', i + 1)):
             # `$( … )`, `$(( … ))` (bash runs it as a command substitution when it is no arithmetic: the body is read
             # again either way, an arithmetic holds no call), `<( … )`, `>( … )`
-            j, closed = _closing(text, i + 2, text.startswith('$((', i))
+            j, closed = _dollar_paren(text, i) if c == '$' else _closing(text, i + 2)
             out.append(text[i + 2:j - 1 if closed else j])
             i = j
         elif not double and c == '#' and (i == 0 or text[i - 1] in ' \t\n;&|()'):
