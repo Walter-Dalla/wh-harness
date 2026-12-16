@@ -473,13 +473,18 @@ def current_keys(project):
     return out
 
 
+def default_glossary(root):
+    """The glossary of a project that names none: the old default when only that file exists."""
+    if not os.path.exists(os.path.join(root, DEFAULTS['glossary'])) and os.path.exists(os.path.join(root, LEGACY_GLOSSARY)):
+        return LEGACY_GLOSSARY
+    return DEFAULTS['glossary']
+
+
 def load_cfg(root):
     with open(os.path.join(root, CONFIG), encoding='utf-8') as fh:
         project = current_keys(json.load(fh))
-    cfg = dict(DEFAULTS, **project)
-    if ('glossary' not in project and not os.path.exists(os.path.join(root, DEFAULTS['glossary']))
-            and os.path.exists(os.path.join(root, LEGACY_GLOSSARY))):
-        cfg['glossary'] = LEGACY_GLOSSARY
+    cfg = dict(DEFAULTS, glossary=default_glossary(root))
+    cfg.update(project)
     cfg['sections'] = dict(SECTIONS, **project.get('sections', {}))
     return cfg
 

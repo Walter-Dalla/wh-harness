@@ -27,7 +27,7 @@ def run(root, *extra, env=None):
     plugins = {'CLAUDE_CODE_PLUGIN_CACHE_DIR': tempfile.mkdtemp()}
     p = subprocess.run([sys.executable, '-I', SCRIPT, '--root', root, '--plugin-root', PLUGIN, '--json', *extra], capture_output=True,
                        text=True, env={**os.environ, 'WH_CACHE_DIR': tempfile.mkdtemp(), **alone, **plugins, **(env or {})})
-    return p.returncode, {(it['item'], it['estado']) for it in json.loads(p.stdout)}, json.loads(p.stdout)
+    return p.returncode, {(it['item'], it['state']) for it in json.loads(p.stdout)}, json.loads(p.stdout)
 
 
 class ChecarTest(unittest.TestCase):
@@ -48,17 +48,17 @@ class ChecarTest(unittest.TestCase):
         self.assertEqual(code, 1)
         for item in ('repo map', 'profile _common', 'profile implementation', 'context.json', 'settings.json'):
             self.assertIn((item, 'MISSING'), pares, item)
-        self.assertNotIn(('glossario', 'MISSING'), pares)  # without context.json the sources are not required
+        self.assertNotIn(('glossary', 'MISSING'), pares)  # without context.json the sources are not required
 
     def test_demo_profiles_and_sources_are_ok_and_graph_builds(self):
         code, pares, itens = run(DEMO)
-        for item in ('profile _common', 'profile implementation', 'context.json', 'glossario', 'features', 'indice_features', 'graph'):
+        for item in ('profile _common', 'profile implementation', 'context.json', 'glossary', 'features', 'feature_index', 'graph'):
             self.assertIn((item, 'OK'), pares, item)
         self.assertIn(('repo map', 'MISSING'), pares)
         self.assertIn(('settings.json', 'MISSING'), pares)
         grafo = next(it for it in itens if it['item'] == 'graph')
-        self.assertIn('3 features', grafo['detalhe'])
-        self.assertTrue(any(it['item'] == 'profile _common' and '[inferred]' in it['detalhe'] for it in itens))
+        self.assertIn('3 features', grafo['detail'])
+        self.assertTrue(any(it['item'] == 'profile _common' and '[inferred]' in it['detail'] for it in itens))
 
     def edit(self, root, rel, old, new):
         path = os.path.join(root, rel)
@@ -70,8 +70,8 @@ class ChecarTest(unittest.TestCase):
 
     def test_commands_block_missing_keys_and_pipe_are_reported(self):
         def commands(itens):
-            return [(it['estado'], it['detalhe']) for it in itens
-                    if it['item'] == 'profile implementation' and it['detalhe'].startswith('Commands:')]
+            return [(it['state'], it['detail']) for it in itens
+                    if it['item'] == 'profile implementation' and it['detail'].startswith('Commands:')]
         _, _, itens = run(DEMO)
         self.assertEqual(commands(itens), [])
         repo = os.path.join(self.tmp, 'repo')
@@ -102,7 +102,7 @@ class ChecarTest(unittest.TestCase):
         code, pares, itens = run(old)
         self.assertEqual(code, 1)
         self.assertIn(('profile folder', 'MISSING'), pares)
-        self.assertIn('git mv .claude/perfil .claude/profile', folder(itens)[0]['detalhe'])
+        self.assertIn('git mv .claude/perfil .claude/profile', folder(itens)[0]['detail'])
         repo = os.path.join(self.tmp, 'repo')
         shutil.copytree(DEMO, repo)
         _, _, itens = run(repo)
@@ -140,9 +140,9 @@ class ChecarTest(unittest.TestCase):
         code, pares, itens = run(repo)
         self.assertEqual(code, 1)
         self.assertIn(('profile _common', 'MISSING'), pares)
-        self.assertTrue(any(it['item'] == 'profile _common' and 'Limits' in it['detalhe'] for it in itens))
+        self.assertTrue(any(it['item'] == 'profile _common' and 'Limits' in it['detail'] for it in itens))
         self.assertIn(('old skill', 'WARN'), pares)
-        self.assertTrue(any(it['item'] == 'settings.json' and 'extraKnownMarketplaces' in it['detalhe'] for it in itens))
+        self.assertTrue(any(it['item'] == 'settings.json' and 'extraKnownMarketplaces' in it['detail'] for it in itens))
 
     def test_gitignore_requires_retro_and_the_pending_folder(self):
         """`/retro/` and `/pending/` are local to the clone: absent from .gitignore, or still tracked = MISSING."""
@@ -155,7 +155,7 @@ class ChecarTest(unittest.TestCase):
         def ignore(text):
             self.write(repo, '.gitignore', text)
             code, _, itens = run(repo)
-            return code, sorted(it['detalhe'] for it in itens if it['item'] == '.gitignore' and it['estado'] == 'MISSING')
+            return code, sorted(it['detail'] for it in itens if it['item'] == '.gitignore' and it['state'] == 'MISSING')
 
         code, missing = ignore('.codegraph/\n' + ENV_IGNORE)
         self.assertEqual(code, 1)
@@ -177,8 +177,8 @@ class ChecarTest(unittest.TestCase):
         def ignore(text):
             self.write(repo, '.gitignore', '/retro/\n/pending/\n' + text)
             _, _, itens = run(repo)
-            return sorted((it['estado'], it['detalhe']) for it in itens
-                          if it['item'] == '.gitignore' and ('.env' in it['detalhe'] or 'not ignored' in it['detalhe']))
+            return sorted((it['state'], it['detail']) for it in itens
+                          if it['item'] == '.gitignore' and ('.env' in it['detail'] or 'not ignored' in it['detail']))
         env_missing = ('MISSING', '.env not in .gitignore (development secrets: add .env and .env.*, keep .env.example tracked)')
         keys_all = ('WARN', 'not ignored: *.pem, *.key, .claude/settings.local.json')
         self.assertEqual(ignore(''), [env_missing, keys_all])
@@ -195,7 +195,7 @@ class ChecarTest(unittest.TestCase):
 
         def lines():
             _, _, itens = run(repo)
-            return sorted((it['estado'], it['detalhe']) for it in itens if it['item'] == '.gitignore')
+            return sorted((it['state'], it['detail']) for it in itens if it['item'] == '.gitignore')
         expected = [('OK', '.codegraph/'), ('OK', '.env'), ('OK', '/pending/'), ('OK', '/retro/'), ('WARN', 'not ignored: *.pem, *.key')]
         root = '.codegraph/\n/retro/\n/pending/\n.env*\n*.pem\n!*.pem\n'
         self.write(repo, '.gitignore', root)
@@ -217,10 +217,10 @@ class ChecarTest(unittest.TestCase):
         code, _, itens = run(repo, env={'XDG_CONFIG_HOME': xdg})
         self.assertEqual(code, 1)
         only = '(outside the repository: holds in this clone only)'
-        self.assertEqual([it['detalhe'] for it in itens if it['item'] == '.gitignore' and it['estado'] == 'MISSING'],
+        self.assertEqual([it['detail'] for it in itens if it['item'] == '.gitignore' and it['state'] == 'MISSING'],
                          ['/retro/ not in .gitignore (retro folder, local to the clone: /wh:adopt plugin adds it); '
                           'ignored only by .git/info/exclude ' + only])
-        self.assertEqual(sorted(it['detalhe'] for it in itens if it['item'] == '.gitignore' and it['estado'] == 'WARN'),
+        self.assertEqual(sorted(it['detail'] for it in itens if it['item'] == '.gitignore' and it['state'] == 'WARN'),
                          ['.claude/settings.local.json ignored only by %s %s' % (os.path.join(xdg, 'git', 'ignore'), only),
                           'not ignored: *.pem, *.key'])
         self.assertFalse([it for it in itens if it['item'] == 'exclude'], itens)
@@ -253,7 +253,7 @@ class ChecarTest(unittest.TestCase):
         def secrets(env):
             code, _, itens = run(repo, env=env)
             self.assertNotIn(marker, json.dumps(itens, ensure_ascii=False))
-            return code, [(it['estado'], it['detalhe']) for it in itens if it['item'] == 'secrets']
+            return code, [(it['state'], it['detail']) for it in itens if it['item'] == 'secrets']
 
         leaks = [{'RuleID': 'generic-api-key', 'File': 'src/config.py', 'Secret': marker, 'Match': 'key=' + marker},
                  {'RuleID': 'aws-access-token', 'File': 'deploy/env.sh', 'Secret': marker, 'Match': marker}]
@@ -284,7 +284,7 @@ class ChecarTest(unittest.TestCase):
         self.assertEqual(sorted(os.listdir(tpl_dir)), ['Explore.md', 'Plan.md'])
         code, pares, itens = run(repo)
         self.assertEqual(code, 1)
-        missing = [it['detalhe'] for it in itens if it['item'] == 'agents' and it['estado'] == 'MISSING']
+        missing = [it['detail'] for it in itens if it['item'] == 'agents' and it['state'] == 'MISSING']
         self.assertEqual(len(missing), 2, itens)
         self.assertTrue(all('.claude/agents/' in d and '/wh:adopt agents' in d for d in missing), missing)
         # copies: OK, exit 0; an older marker: OUTDATED, exit 1; a file without marker: WARN, exit 0
@@ -296,11 +296,11 @@ class ChecarTest(unittest.TestCase):
         self.write(repo, '.claude/agents/Explore.md', '---\nname: Explore\n---\n<!-- wh-template: explore 0 -->\nold\n')
         code, pares, itens = run(repo)
         self.assertEqual(code, 1)
-        self.assertTrue(any(it['item'] == 'agents' and it['estado'] == 'OUTDATED' and 'Explore.md' in it['detalhe'] for it in itens), itens)
+        self.assertTrue(any(it['item'] == 'agents' and it['state'] == 'OUTDATED' and 'Explore.md' in it['detail'] for it in itens), itens)
         self.write(repo, '.claude/agents/Explore.md', '---\nname: Explore\n---\nmine\n')
         code, pares, itens = run(repo)
         self.assertEqual(code, 0, pares)
-        self.assertTrue(any(it['item'] == 'agents' and it['estado'] == 'WARN' and "owner's" in it['detalhe'] for it in itens), itens)
+        self.assertTrue(any(it['item'] == 'agents' and it['state'] == 'WARN' and "owner's" in it['detail'] for it in itens), itens)
 
     def test_links_warns_on_cited_paths_that_do_not_exist(self):
         repo = os.path.join(self.tmp, 'repo')
@@ -308,10 +308,10 @@ class ChecarTest(unittest.TestCase):
         self.write(repo, 'CLAUDE.md', 'Read `docs/GLOSSARY.md` and `docs/nope.md`; run `/wh:adopt`; glob `src/*`; url `https://x/y.md`.\n')
         code, pares, itens = run(repo)
         link = next(it for it in itens if it['item'] == 'links')
-        self.assertEqual(link['estado'], 'WARN')
-        self.assertIn('CLAUDE.md → docs/nope.md', link['detalhe'])
+        self.assertEqual(link['state'], 'WARN')
+        self.assertIn('CLAUDE.md → docs/nope.md', link['detail'])
         for ok in ('GLOSSARY', '/wh:adopt', 'src/*', 'https'):
-            self.assertNotIn(ok, link['detalhe'])
+            self.assertNotIn(ok, link['detail'])
         self.write(repo, 'CLAUDE.md', 'Read `docs/GLOSSARY.md`.\n')
         for name in ('_common.md', 'implementation.md'):
             path = os.path.join(repo, '.claude', 'profile', name)
@@ -330,9 +330,9 @@ class ChecarTest(unittest.TestCase):
         self.write(repo, 'CLAUDE.md', 'Run `helper.sh`, see `check.py`, never `~/.claude/`, and `nowhere.sh`.\n')
         code, pares, itens = run(repo)
         link = next(it for it in itens if it['item'] == 'links')
-        self.assertIn('CLAUDE.md → nowhere.sh', link['detalhe'])
+        self.assertIn('CLAUDE.md → nowhere.sh', link['detail'])
         for ok in ('helper.sh', 'check.py', '~/.claude/'):
-            self.assertNotIn(ok, link['detalhe'])
+            self.assertNotIn(ok, link['detail'])
 
     def test_links_warns_on_a_path_inside_a_command(self):
         repo = os.path.join(self.tmp, 'repo')
@@ -344,10 +344,10 @@ class ChecarTest(unittest.TestCase):
             fh.write('Check: `node --check js/gone.js src/app.js 2> /dev/null && ls scripts/*.sh`\n')
         _, _, itens = run(repo)
         link = next(it for it in itens if it['item'] == 'links')
-        self.assertEqual(link['estado'], 'WARN')
-        self.assertIn('.claude/profile/implementation.md → js/gone.js', link['detalhe'])
+        self.assertEqual(link['state'], 'WARN')
+        self.assertIn('.claude/profile/implementation.md → js/gone.js', link['detail'])
         for ok in ('src/app.js', '/dev/null', 'scripts/*.sh'):
-            self.assertNotIn(ok, link['detalhe'])
+            self.assertNotIn(ok, link['detail'])
 
     def test_links_strips_punctuation_glued_to_a_command_word(self):
         """A quote or a parenthesis glued to a word of a command is not part of a path."""
@@ -362,10 +362,10 @@ class ChecarTest(unittest.TestCase):
                      'Gone: `test -z "$(ls src/gone.js)"`\n')
         _, _, itens = run(repo)
         link = next(it for it in itens if it['item'] == 'links')
-        self.assertEqual(link['estado'], 'WARN')
-        self.assertIn('.claude/profile/implementation.md → src/gone.js', link['detalhe'])
+        self.assertEqual(link['state'], 'WARN')
+        self.assertIn('.claude/profile/implementation.md → src/gone.js', link['detail'])
         for ok in ("'/^##", '/,/^', 'generated', ')"', 'gone.js)'):
-            self.assertNotIn(ok, link['detalhe'])
+            self.assertNotIn(ok, link['detail'])
 
     def test_links_tell_a_path_from_a_slash_word(self):
         repo = os.path.join(self.tmp, 'repo')
@@ -378,7 +378,7 @@ class ChecarTest(unittest.TestCase):
             self.write(repo, 'CLAUDE.md', line + '\n')
             _, _, itens = run(repo)
             link = next(it for it in itens if it['item'] == 'links')
-            return sorted(p[len('CLAUDE.md → '):] for p in link['detalhe'].split(': ', 1)[-1].split('; ')
+            return sorted(p[len('CLAUDE.md → '):] for p in link['detail'].split(': ', 1)[-1].split('; ')
                           if p.startswith('CLAUDE.md → '))  # the demo profiles cite absent paths of their own
         self.assertEqual(absent('Answer `yes/no`, `and/or`, on `2026/12/15`, `3/4` done; see `src/x.py.`; '
                                 'run `OUT=src/x.py make`; repo `Walter-Dalla/wh-harness`; `app/(auth)/login/page.tsx`.'), [])
@@ -392,7 +392,7 @@ class ChecarTest(unittest.TestCase):
         for old in ('adotar', 'limpeza', 'perfil', 'brainstorm'):
             self.write(repo, '.claude/skills/%s/SKILL.md' % old, 'x\n')
         _, _, itens = run(repo)
-        self.assertEqual(sorted(it['detalhe'] for it in itens if it['item'] == 'old skill' and it['estado'] == 'WARN'), [
+        self.assertEqual(sorted(it['detail'] for it in itens if it['item'] == 'old skill' and it['state'] == 'WARN'), [
             '.claude/skills/adotar is the old name of /wh:adopt: facts into the profile, then git rm -r',
             '.claude/skills/limpeza is the old name of /wh:cleanup: facts into the profile, then git rm -r',
             '.claude/skills/perfil is the old name of /wh:profile: facts into the profile, then git rm -r'])
@@ -400,7 +400,7 @@ class ChecarTest(unittest.TestCase):
     def test_guardrail_warns_without_ci_or_pre_commit(self):
         def guardrail(root):
             code, _, itens = run(root)
-            lines = [(it['estado'], it['detalhe']) for it in itens if it['item'] == 'guardrail']
+            lines = [(it['state'], it['detail']) for it in itens if it['item'] == 'guardrail']
             self.assertEqual(len(lines), 1, lines)
             return code, lines[0]
         bare = os.path.join(self.tmp, 'bare')
@@ -435,7 +435,56 @@ class ChecarTest(unittest.TestCase):
         self.write(repo, '.claude/profile/context.json', '{nope')
         code, pares, itens = run(repo)
         self.assertEqual(code, 1)
-        self.assertTrue(any(it['item'] == 'context.json' and 'invalid JSON' in it['detalhe'] for it in itens))
+        self.assertTrue(any(it['item'] == 'context.json' and 'invalid JSON' in it['detail'] for it in itens))
+
+    def context(self, repo, cfg):
+        self.write(repo, '.claude/profile/context.json', json.dumps(cfg))
+        return run(repo)
+
+    def test_deprecated_context_keys_warn(self):
+        repo = os.path.join(self.tmp, 'repo')
+        shutil.copytree(DEMO, repo)
+        new = {'glossary': 'docs/GLOSSARY.md', 'feature_index': 'docs/features/README.md', 'language': 'en',
+               'sections': {'pitfalls': ['Pitfalls']}}
+        old = {'glossario': 'docs/GLOSSARY.md', 'indice_features': 'docs/features/README.md', 'idioma': 'en',
+               'secoes': {'armadilhas': ['Pitfalls']}, 'class_name_globs': []}
+        code, _, expected = self.context(repo, new)
+        self.assertNotIn('deprecated', json.dumps(expected))
+        old_code, _, itens = self.context(repo, old)
+        self.assertEqual(old_code, code)
+        line = {'state': 'WARN', 'item': 'context.json', 'detail': (
+            'deprecated keys: class_name_globs → declarations (a list of {glob, regex}), glossario → glossary, '
+            'idioma → language, indice_features → feature_index, secoes → sections, secoes.armadilhas → sections.pitfalls')}
+        self.assertIn(line, itens)
+        self.assertEqual([it for it in itens if it != line], expected)
+        # the sources are read through the same mapping: an absent file under an old key is the new item, and a cited path
+        old['glossario'] = 'docs/nope.md'
+        _, pares, itens = self.context(repo, old)
+        self.assertIn(('glossary', 'MISSING'), pares)
+        self.assertIn('context.json → docs/nope.md', next(it['detail'] for it in itens if it['item'] == 'links'))
+
+    def test_unknown_key_and_invalid_declaration_warn(self):
+        repo = os.path.join(self.tmp, 'repo')
+        shutil.copytree(DEMO, repo)
+        _, _, itens = self.context(repo, {'nope': 1, 'declarations': [{'glob': 'a/*.x', 'regex': '(a)'}, {'glob': 'a/*.x', 'regex': '('}]})
+        self.assertEqual([(it['state'], it['detail']) for it in itens if it['item'] == 'context.json'],
+                         [('WARN', 'unknown keys: nope'), ('WARN', 'declarations[1]: invalid regex'), ('OK', '')])
+
+    def test_accepted_entry_with_an_old_item_name_matches_the_new_line(self):
+        repo = os.path.join(self.tmp, 'repo')
+        shutil.copytree(DEMO, repo)
+        self.write(repo, '.claude/profile/check.json', json.dumps({'accepted': ['glossario', 'indice_features: docs/gone.md absent']}))
+        _, pares, itens = self.context(repo, {'glossary': 'docs/gone.md', 'feature_index': 'docs/gone.md'})
+        self.assertIn(('glossary', 'ACCEPTED'), pares)
+        self.assertIn(('feature_index', 'ACCEPTED'), pares)
+        self.assertEqual([it for it in itens if it['item'] == 'check.json'], [])
+
+    def test_json_output_uses_state_and_detail(self):
+        for root in (DEMO, self.tmp):
+            _, _, itens = run(root)
+            self.assertTrue(itens)
+            for it in itens:
+                self.assertEqual(set(it), {'state', 'item', 'detail'})
 
     def test_git_accepts_a_worktree_whose_dot_git_is_a_file(self):
         worktree = os.path.join(self.tmp, 'worktree')
@@ -452,7 +501,7 @@ class ChecarTest(unittest.TestCase):
         self.write(repo, '.claude/profile/_common.md', '# Common\n\n## Alone\n—\n\n## Spaces\n—  \t\n\n## Blank\n\n—\n\n'
                    '## Reason\n— (no service) [owner]\n\n## Source\n— [owner]\n\n## Text\nSome fact [owner]\n')
         _, _, itens = run(repo)
-        dashes = [it['detalhe'] for it in itens if it['item'] == 'profile _common' and it['detalhe'].startswith('sections —')]
+        dashes = [it['detail'] for it in itens if it['item'] == 'profile _common' and it['detail'].startswith('sections —')]
         self.assertEqual(dashes, ['sections —: Alone, Spaces, Blank'])
 
     def test_profile_size_counts_characters_and_names_who_cites_each_section(self):
@@ -466,7 +515,7 @@ class ChecarTest(unittest.TestCase):
 
         def size(name):
             _, _, itens = run(repo, '--plugin-root', plugin)
-            return [it['detalhe'] for it in itens if it['item'] == 'profile ' + name and 'characters' in it['detalhe']]
+            return [it['detail'] for it in itens if it['item'] == 'profile ' + name and 'characters' in it['detail']]
         self.write(repo, '.claude/profile/implementation.md', '## Tests\n' + 'x\n' * 70)
         self.assertEqual(size('implementation'), [])  # over 60 lines, under 4500 characters
         self.write(repo, '.claude/profile/implementation.md', '# Profile\n\n## Tests\n' + 't' * 1999 + '\n## Checks\n' + 'c' * 1499
@@ -491,10 +540,10 @@ class ChecarTest(unittest.TestCase):
             return code, itens
 
         def state(itens, item):
-            return sorted({it['estado'] for it in itens if it['item'] == item})
+            return sorted({it['state'] for it in itens if it['item'] == item})
 
         def notes(itens):
-            return [it['detalhe'] for it in itens if it['item'] == 'check.json']
+            return [it['detail'] for it in itens if it['item'] == 'check.json']
         # without CLAUDE.md the only MISSING is the repo map: accepted, the exit is 0
         code, itens = accept({'accepted': ['repo map', 'guardrail: no CI workflow', 'guardrail: something else', 'nope', 1, {'a': 1}]})
         self.assertEqual(code, 0, itens)
@@ -550,7 +599,7 @@ class ChecarTest(unittest.TestCase):
                 self.write(cache, 'known_marketplaces.json', json.dumps(
                     {'wh-harness': {'source': source, 'installLocation': market, 'lastUpdated': stamp}}))
             _, _, itens = run(repo, '--plugin-root', plugin, env={'CLAUDE_CODE_PLUGIN_CACHE_DIR': cache})
-            return [(it['estado'], it['item'], it['detalhe']) for it in itens if it['item'] in ('plugin', 'marketplace')]
+            return [(it['state'], it['item'], it['detail']) for it in itens if it['item'] in ('plugin', 'marketplace')]
         self.assertEqual(lines(None), [])  # no record: CI, a checkout run by hand
         self.assertEqual(lines('0.9.1'), [('OK', 'plugin', '0.9.1')])
         self.assertEqual(lines('0.10.0'), [('OUTDATED', 'plugin', '0.9.1 in use, the marketplace has 0.10.0: '
