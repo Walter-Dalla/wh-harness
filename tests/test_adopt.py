@@ -423,6 +423,29 @@ class ChecarTest(unittest.TestCase):
         dashes = [it['detalhe'] for it in itens if it['item'] == 'profile _common' and it['detalhe'].startswith('sections —')]
         self.assertEqual(dashes, ['sections —: Alone, Spaces, Blank'])
 
+    def test_profile_size_counts_characters_and_names_who_cites_each_section(self):
+        plugin = os.path.join(self.tmp, 'plugin')
+        self.write(plugin, 'skills/implementation/PROFILE.md', '```markdown\n## Tests\n```\n')
+        self.write(plugin, 'skills/implementation/SKILL.md', 'Read profile § Notes.\n')
+        self.write(plugin, 'skills/implementation/LANES.md', 'Run profile § Tests and § Checks.\n')
+        self.write(plugin, 'skills/other/SKILL.md', 'Not this one: profile § Extra.\n')
+        self.write(plugin, 'agents/impl-dev.md', 'The profile § Tests, then `_common` § Git.\n')
+        repo = os.path.join(self.tmp, 'repo')
+
+        def size(name):
+            _, _, itens = run(repo, '--plugin-root', plugin)
+            return [it['detalhe'] for it in itens if it['item'] == 'profile ' + name and 'characters' in it['detalhe']]
+        self.write(repo, '.claude/profile/implementation.md', '## Tests\n' + 'x\n' * 70)
+        self.assertEqual(size('implementation'), [])  # over 60 lines, under 4500 characters
+        self.write(repo, '.claude/profile/implementation.md', '# Profile\n\n## Tests\n' + 't' * 1999 + '\n## Checks\n' + 'c' * 1499
+                   + '\n## Build\n' + 'b' * 999 + '\n## Notes\n' + 'n' * 99 + '\n## Extra\n' + 'x' * 9 + '\n')
+        self.write(repo, '.claude/profile/_common.md', '## Git\n' + 'g' * 3000 + '\n')
+        self.assertEqual(size('implementation'), [
+            '4667 characters (target ≤ 4500); largest sections: Tests 2009 (cited by impl-dev, implementation/LANES), '
+            'Checks 1510 (cited by implementation/LANES), Build 1009 (cited by nobody); cited by no skill or agent: Build, Extra'])
+        self.assertEqual(size('_common'), [
+            '3008 characters (target ≤ 3000); largest sections: Git 3008 (cited by impl-dev); cited by no skill or agent: —'])
+
 
 if __name__ == '__main__':
     unittest.main()

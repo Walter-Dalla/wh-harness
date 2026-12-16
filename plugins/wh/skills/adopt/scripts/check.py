@@ -19,7 +19,10 @@ import tempfile
 HERE = os.path.dirname(os.path.abspath(__file__))
 DEFAULT_PLUGIN = os.path.abspath(os.path.join(HERE, '..', '..', '..'))
 PROFILE_DIR = os.path.join('.claude', 'profile')
-LIMIT_COMMON, LIMIT_SKILL = 40, 60
+LIMIT_COMMON, LIMIT_SKILL = 3000, 4500  # characters
+# a citation of a profile section, chained `§ A and § B` included (the reading of tests/test_refs.py)
+CITE = re.compile(r'(profile|Profile|_common)`?\s+§\s+')
+CHAIN = re.compile(r'(?:\s*\([^)]*\))?\s*(?:,|and|or)\s+§\s+')
 MARKETPLACE, PLUGIN_ID = 'wh-harness', 'wh@wh-harness'
 CONTEXT_KEYS = {'glossario', 'features', 'indice_features', 'codegraph', 'class_name_globs', 'max_features',
                 'max_termos', 'max_simbolos', 'max_interage', 'min_score', 'min_prompt', 'max_chars', 'idioma',
@@ -57,11 +60,29 @@ def template(path):
     return headings(m.group(1) if m else text)
 
 
+def sections(text):
+    """(name, characters) of each `## ` section, from its heading line to the next one or the end."""
+    marks = list(re.finditer(r'^## (.+)$', text, re.M))
+    ends = [m.start() for m in marks[1:]] + [len(text)]
+    return [(m.group(1).strip(), end - m.start()) for m, end in zip(marks, ends)]
+
+
+def longest(rest, names):
+    """The longest of `names` that `rest` starts with, in full (ending at a word boundary)."""
+    best = None
+    for name in names:
+        if rest.lower().startswith(name.lower()) and not rest[len(name):len(name) + 1].isalnum():
+            if best is None or len(name) > len(best):
+                best = name
+    return best
+
+
 class Check:
     def __init__(self, root, plugin):
         self.root, self.plugin = root, plugin
         self.items = []
         self._names = None
+        self._readers = None
 
     def add(self, state, item, detail=''):
         self.items.append({'estado': state, 'item': item, 'detalhe': detail})
@@ -101,9 +122,8 @@ class Check:
             self.add('OK', 'profile ' + name)
         if name == 'implementation' and 'Commands' in headings(text):
             self.commands(text, name)
-        lines = len(text.splitlines())
-        if lines > limit:
-            self.add('WARN', 'profile ' + name, '%d lines (target ≤ %d): the excess becomes a repo doc' % (lines, limit))
+        if len(text) > limit:
+            self.add('WARN', 'profile ' + name, self.size(text, limit, name))
         inferred = text.count('[inferred]')
         if inferred:
             self.add('WARN', 'profile ' + name, '%d [inferred] line(s) to confirm with the owner' % inferred)
@@ -111,6 +131,58 @@ class Check:
         empty = [s for s in headings(text) if re.search(r'^## %s\n+—[ \t]*$' % re.escape(s), text, re.M)]
         if empty:
             self.add('WARN', 'profile ' + name, 'sections —: ' + ', '.join(empty))
+
+    def size(self, text, limit, name):
+        """Detail of a profile over its size: the three largest sections with who cites each, then the sections nobody cites.
+        Only who names a section: `impl-dev` and `impl-qa` read both profile files whole."""
+        secs = sections(text)
+        cited = self.cited(name, [s for s, _ in secs])
+        largest = sorted(secs, key=lambda sec: -sec[1])[:3]
+        parts = ['%s %d (cited by %s)' % (s, n, ', '.join(sorted(cited.get(s, ()))) or 'nobody') for s, n in largest]
+        nobody = [s for s, _ in secs if not cited.get(s)]
+        return '%d characters (target ≤ %d); largest sections: %s; cited by no skill or agent: %s' % (
+            len(text), limit, ', '.join(parts), ', '.join(nobody) or '—')
+
+    def readers(self):
+        """(reader, skill, lines) of every `agents/*.md` and `skills/*/*.md` of the plugin but the templates, read once;
+        skill = the folder under `skills/`, `implementation` for an agent (the agents are that skill's)."""
+        if self._readers is None:
+            self._readers = []
+            paths = glob.glob(os.path.join(self.plugin, 'agents', '*.md')) + glob.glob(os.path.join(self.plugin, 'skills', '*', '*.md'))
+            for path in sorted(paths):
+                if os.path.basename(path) in ('PROFILE.md', 'COMMON.md'):
+                    continue
+                parts = os.path.relpath(path, self.plugin).replace(os.sep, '/')[:-len('.md')].split('/')
+                try:
+                    text = read(path)
+                except ValueError:  # not UTF-8: no citation read from it
+                    text = None
+                if text is not None:
+                    skill = 'implementation' if parts[0] == 'agents' else parts[1]
+                    self._readers.append(('/'.join(parts[1:]), skill, text.splitlines()))
+        return self._readers
+
+    def cited(self, name, names):
+        """{section: {reader}} of the profile `name` (`_common` or a skill): `_common § X` anywhere counts for `_common`,
+        `profile § X` counts for the skill whose folder holds the citing file (and for implementation from an agent)."""
+        out = {}
+        for reader, skill, lines in self.readers():
+            for line in lines:
+                for m in CITE.finditer(line):
+                    if (name != '_common') if m.group(1) == '_common' else (skill != name):
+                        continue
+                    pos = m.end()
+                    while True:
+                        sec = longest(line[pos:], names)
+                        if sec is None:
+                            break
+                        out.setdefault(sec, set()).add(reader)
+                        pos += len(sec)
+                        chain = CHAIN.match(line, pos)
+                        if not chain:
+                            break
+                        pos = chain.end()
+        return out
 
     def commands(self, text, name):
         """§ Commands: one `<key>: `<command>`` (or `—`) line per key; build and suite judged by their exit code."""
