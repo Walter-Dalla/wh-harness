@@ -4,6 +4,6 @@ Read only the file of the feature the task touches.
 
 | File | Feature | Look here when the task talks about… |
 |---|---|---|
-| [orders.md](orders.md) | Orders and pickup | order, order line, pickup, slot, cancel, `OrderService`, `order_late` |
-| [stock.md](stock.md) | Pantry, shelf and baking | pantry, shelf, batch, bake, oven, sold out, `BakeSchedule`, `out_of_stock` |
-| [loyalty.md](loyalty.md) | Loyalty stamps | stamp, stamp card, reward, free item, `StampCard` |
+| [rentals.md](rentals.md) | Rentals, pickup and return | rental, pickup, window, return, late, cancel, `RentalService`, `rental_late` |
+| [inventory.md](inventory.md) | Tool rack and maintenance | tool, rack, maintenance, repair, out of service, `MaintenanceSchedule`, `tool_unavailable` |
+| [membership.md](membership.md) | Member points | member, member card, points, free rental day, `MemberCard` |

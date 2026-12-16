@@ -6,7 +6,7 @@ Illustrative example: the demo has no code; the commands below only show the for
 build: `dotnet build --nologo -v q` [inferred]
 suite: `dotnet test --nologo -v q` [inferred]
 typecheck: `dotnet format --verify-no-changes` [inferred]
-service: `ASPNETCORE_URLS=http://localhost:<port> DB_NAME=bakery-<slug>-<port> dotnet run --project src` [inferred]
+service: `ASPNETCORE_URLS=http://localhost:<port> DB_NAME=demo-<slug>-<port> dotnet run --project src` [inferred]
 health: `curl -sf localhost:<port>/health` [inferred]
 
 ## Build
@@ -21,7 +21,7 @@ Acceptance of an item = the area test that only goes green with the item done; a
 `dotnet format --verify-no-changes` (end of lane and final QA). [inferred]
 
 ## Disposable service
-`ASPNETCORE_URLS=http://localhost:<port> DB_NAME=bakery-<slug>-<port> dotnet run --project src 2>&1 | tail -5`; ready when `curl -s localhost:<port>/health` answers `ok`; stop: `kill <pid>`. [inferred]
+`ASPNETCORE_URLS=http://localhost:<port> DB_NAME=demo-<slug>-<port> dotnet run --project src 2>&1 | tail -5`; ready when `curl -s localhost:<port>/health` answers `ok`; stop: `kill <pid>`. [inferred]
 
 ## Contract
 DTOs in `src/*/Dto`, HTTP routes and the persisted format of `Order`. Fixture: snapshots in `tests/__snapshots__`, updated with `UPDATE_SNAPSHOTS=1 dotnet test` and reviewed through `git diff tests/__snapshots__`. [inferred]
