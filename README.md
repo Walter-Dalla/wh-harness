@@ -111,7 +111,7 @@ Each skill reads its facts at load time from `.claude/profile/`, and cites a pro
 
 | Where | What |
 |---|---|
-| [walter-dalla.github.io/wh-harness](https://walter-dalla.github.io/wh-harness/) | Interactive page that walks through the `/wh:implementation` flow, phase by phase (in Portuguese) |
+| [walter-dalla.github.io/wh-harness](https://walter-dalla.github.io/wh-harness/) | Interactive page that walks through the `/wh:implementation` flow, phase by phase (in Portuguese and English) |
 | [`docs/MANUAL.md`](docs/MANUAL.md) | Technical manual: profile injection, the `prompt-graph` hook, onboarding step by step, file formats, debugging, known limits |
 | [`plugins/wh/README.md`](plugins/wh/README.md) | The plugin's own short reference |
 | [`examples/demo`](examples/demo) | A tiny tool-rental project with profiles, a glossary and a feature map |

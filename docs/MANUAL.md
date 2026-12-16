@@ -535,7 +535,6 @@ To turn off in one session only: `WH_PROMPT_GRAPH=0 claude`. To turn off in the 
 ## 8. Known limits
 
 - **Lexical, not semantic matching.** "Angry member" matches "member", but a paraphrase with no word from the glossary or the index matches nothing. Quality depends on the index keywords.
-- **Simplified plural stem.** Irregular plurals (`batteries`, `knives`) may not match the singular.
 - **A term with a very common name** (e.g. "tool", "return") matches often. Its weight is already split among the features it points at, but it still appears under "Terms".
 - **Only names resolve.** CodeGraph links a name to `file:line`; the resolution does not follow calls. Code navigation remains `codegraph explore`.
 - **The hook does not see a skill invoked by another skill**, only the text the user sent.
