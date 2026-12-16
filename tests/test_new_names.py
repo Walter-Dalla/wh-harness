@@ -78,6 +78,20 @@ class NewNamesTest(unittest.TestCase):
         self.assertFalse(any('counter_total' in line for line in lines))
         self.assertFalse(any('existing_name' in line for line in lines))
 
+    def test_the_glossary_is_read_in_the_language_of_the_project(self):
+        glossary = self.write('shop/docs/GLOSSARIO.md', '# G\n\n## T\n\n| Negócio | Código | Evite |\n|---|---|---|\n'
+                              '| Cliente e Fornecedor | `Party` | |\n| Balcão | `Counter` | |\n')
+        diff = self.write('pt.diff', '--- a/src/a.py\n+++ b/src/a.py\n@@ -0,0 +1,2 @@\n'
+                          '+fornecedor = 1\n+balcoes = 2\n')
+        uncovered = ['NEW NAMES: 2 without a glossary term (of 2)', 'src/a.py:1 fornecedor', 'src/a.py:2 balcoes']
+        self.assertEqual(self.run_script(diff, glossary), (0, uncovered))
+        for config, expected in (('{"language": "pt"}', ['NEW NAMES: 0 without a glossary term (of 2)']),
+                                 ('{"idioma": "pt"}', ['NEW NAMES: 0 without a glossary term (of 2)']),
+                                 ('{"language": "en"}', uncovered), ('{', uncovered), ('[]', uncovered)):
+            with self.subTest(config=config):
+                self.write('shop/.claude/profile/context.json', config)
+                self.assertEqual(self.run_script(diff, glossary), (0, expected))
+
     def test_no_glossary_lists_every_new_name(self):
         for glossary in ('—', os.path.join(self.tmp, 'absent.md')):
             code, lines = self.run_script(self.diff, glossary)

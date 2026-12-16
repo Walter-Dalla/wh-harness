@@ -265,10 +265,19 @@ def words(name):
     return [w for w in re.sub(r'([a-z0-9])([A-Z])', r'\1 \2', name).replace('_', ' ').split() if w]
 
 
-def glossary_index(path):
+def language(glossary):
+    """`language` of the context.json above the glossary file, `en` when there is none to read."""
+    root = pg.find_root(os.path.dirname(os.path.abspath(glossary)))
+    try:
+        return pg.load_cfg(root)['language'] if root else 'en'
+    except (OSError, ValueError, AttributeError, TypeError):
+        return 'en'
+
+
+def glossary_index(path, lang):
     """({covering alias key}, {avoid alias key: term})."""
     cover, avoid = set(), {}
-    for entry in pg.parse_glossary(path, pg.SECTIONS['pitfalls']):
+    for entry in pg.parse_glossary(path, pg.SECTIONS['pitfalls'], lang):
         for alias, kind in entry['aliases']:
             if kind in ('biz', 'code'):
                 cover.add(alias)
@@ -277,10 +286,10 @@ def glossary_index(path):
     return cover, avoid
 
 
-def keys(name):
+def keys(name, lang):
     ws = words(name)
-    out = [pg.key(name)]
-    out += [pg.key(' '.join(ws[i:j])) for i in range(len(ws)) for j in range(i + 1, len(ws) + 1)]
+    out = [pg.key(name, lang)]
+    out += [pg.key(' '.join(ws[i:j]), lang) for i in range(len(ws)) for j in range(i + 1, len(ws) + 1)]
     return out
 
 
@@ -307,10 +316,11 @@ def main(argv):
         if glossary in NO_GLOSSARY or not os.path.isfile(glossary):
             head, listed = 'NO GLOSSARY: %d new names' % len(names), [(p, n, name, '') for p, n, name in names]
         else:
-            cover, avoid = glossary_index(glossary)
+            lang = language(glossary)
+            cover, avoid = glossary_index(glossary, lang)
             listed = []
             for p, n, name in names:
-                ks = keys(name)
+                ks = keys(name, lang)
                 bad = next((avoid[k] for k in ks if k in avoid), None)
                 if bad is not None:
                     listed.append((p, n, name, ' · avoid → %s' % bad))
