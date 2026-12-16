@@ -11,7 +11,7 @@ It works in any repository because it keeps two things apart:
 - **Procedures** live in the plugin: skills, subagents and three hooks. They never name a project command.
 - **Facts** live in your project: build and test commands, ports, docs, limits and glossary, in `.claude/profile/`.
 
-The same `/wh:implementation` drives a .NET + Godot game, a Node API or a Python CLI with no project-specific text in the skill.
+The same `/wh:implementation` drives a web API, a desktop client or a command-line tool with no project-specific text in the skill.
 
 The profile commands and the plan's acceptance commands run as code on your machine: adopt the harness only in repositories you trust (`SECURITY.md`, Trust model).
 
@@ -114,8 +114,8 @@ Each skill reads its facts at load time from `.claude/profile/`, and cites a pro
 | [walter-dalla.github.io/wh-harness](https://walter-dalla.github.io/wh-harness/) | Interactive page that walks through the `/wh:implementation` flow, phase by phase (in Portuguese) |
 | [`docs/MANUAL.md`](docs/MANUAL.md) | Technical manual: profile injection, the `prompt-graph` hook, onboarding step by step, file formats, debugging, known limits |
 | [`plugins/wh/README.md`](plugins/wh/README.md) | The plugin's own short reference |
-| [`examples/demo`](examples/demo) | A tiny bakery project with profiles, a glossary and a feature map |
-| [`docs/testes/`](docs/testes) | Reports of measured test-drive runs |
+| [`examples/demo`](examples/demo) | A tiny tool-rental project with profiles, a glossary and a feature map |
+| [`docs/test-drives/`](docs/test-drives) | Reports of measured test-drive runs |
 
 ## Contributing
 
