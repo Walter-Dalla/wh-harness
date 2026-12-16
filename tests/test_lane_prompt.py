@@ -95,6 +95,7 @@ class LanePromptTest(unittest.TestCase):
             'Output: %s/qa/f1.md. Retro: %s/retros/qa-f1.md.' % (self.impl, self.impl),
             'Commands: git = %s -C %s …, one command per call.' % (self.git, self.root),
             'Retest: no.',
+            'Known red: —.',
         ])
         with open(diff, encoding='utf-8') as fh:
             text = fh.read()
@@ -103,7 +104,7 @@ class LanePromptTest(unittest.TestCase):
 
     def test_code_qa_retest(self):
         out = self.prompt('f1', '--qa', '--retest', 'QA-f1-01, QA-f1-02')
-        self.assertEqual(out[-1], 'Retest: QA-f1-01, QA-f1-02.')
+        self.assertEqual(out[-2], 'Retest: QA-f1-01, QA-f1-02.')  # the last line is Known red
 
     def test_retest_writes_to_its_own_output_and_retro(self):
         git(self.repo, 'push', '-q', 'origin', 'impl/demo')
@@ -117,6 +118,27 @@ class LanePromptTest(unittest.TestCase):
                          'Output: %s/qa/f1.md. Retro: %s/retros/qa-f1.md.' % (self.impl, self.impl))
         self.assertEqual(self.prompt('final', '--qa')[3],
                          'Output: %s/qa/final.md. Retro: %s/retros/qa-final.md.' % (self.impl, self.impl))
+
+    def test_later_retest_takes_a_numbered_name_and_qa_prompts_carry_known_red(self):
+        git(self.repo, 'push', '-q', 'origin', 'impl/demo')
+        for lane, ids in (('f1', 'QA-f1-01'), ('final', 'QA-final-01')):
+            with self.subTest(lane=lane):
+                expect = 'Output: %s/qa/%s%%s.md. Retro: %s/retros/qa-%s%%s.md.' % (self.impl, lane, self.impl, lane)
+                self.assertEqual(self.prompt(lane, '--qa', '--retest', ids)[3], expect % ('-retest', '-retest'))
+                self.write('.impl/demo/qa/%s-retest.md' % lane, 'first retest\n')
+                self.write('.impl/demo/retros/qa-%s-retest-2.md' % lane, 'a retro alone\n')  # not looked at
+                self.assertEqual(self.prompt(lane, '--qa', '--retest', ids)[3], expect % ('-retest-2', '-retest-2'))
+                self.write('.impl/demo/qa/%s-retest-2.md' % lane, 'second retest\n')
+                self.assertEqual(self.prompt(lane, '--qa', '--retest', ids)[3], expect % ('-retest-3', '-retest-3'))
+                self.assertEqual(self.prompt(lane, '--qa')[3], expect % ('', ''))  # no retest: the first run's files
+        for args in (('f1', '--qa'), ('final', '--qa'), ('code', '--qa')):
+            with self.subTest(args=args):
+                self.assertEqual(self.prompt(*args)[-1], 'Known red: —.')
+                self.write('.impl/demo/known-red.md', '')  # empty: nothing known
+                self.assertEqual(self.prompt(*args)[-1], 'Known red: —.')
+                self.write('.impl/demo/known-red.md', '- tests.test_x red at the base\n')
+                self.assertEqual(self.prompt(*args)[-1], 'Known red: %s/known-red.md.' % self.impl)
+                os.remove(os.path.join(self.impl, 'known-red.md'))
 
     def test_code_qa_of_a_small_task(self):
         self.write('src/b.cs', 'small\n')
@@ -197,11 +219,12 @@ class LanePromptTest(unittest.TestCase):
             'Retest: no.',
             'Verify: QA-f1-01.',
             'Gates: yes.',
+            'Known red: —.',
         ])
         self.assertFalse(os.path.exists(os.path.join(self.impl, 'qa', 'final.diff')))
         out = self.prompt('final', '--qa')
         self.assertEqual(out[2][-len('Touched areas: none.'):], 'Touched areas: none.')
-        self.assertEqual(out[-2:], ['Verify: —.', 'Gates: no.'])
+        self.assertEqual(out[-3:], ['Verify: —.', 'Gates: no.', 'Known red: —.'])
 
     def test_failures(self):
         for args in (('f2',), ('f2', '--qa'), ('f1', '--gates', 'maybe'), ('f1', '--retest')):
@@ -230,8 +253,8 @@ class LanePromptTest(unittest.TestCase):
         git(self.repo, 'push', '-q', 'origin', 'impl/demo')
         self.assertEqual(labels('\n'.join(self.prompt('f1'))), labels(block_with('LANES.md', '\nLane: <lane>')))
         code_qa = ['PLUGIN_ROOT', 'Mode', 'Branch', 'Output', 'Commands', 'Retest']
-        for args, expected in ((('f1', '--qa'), code_qa),
-                               (('final', '--qa'), code_qa + ['Verify', 'Gates'])):
+        for args, expected in ((('f1', '--qa'), code_qa + ['Known red']),
+                               (('final', '--qa'), code_qa + ['Verify', 'Gates', 'Known red'])):
             with self.subTest(mode=args):
                 self.assertEqual(labels('\n'.join(self.prompt(*args))), expected)
 
