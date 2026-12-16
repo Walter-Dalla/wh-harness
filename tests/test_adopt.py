@@ -23,8 +23,10 @@ ENV_IGNORE = '.env\n.env.*\n'  # required by check.py since pending-021-070-28
 def run(root, *extra, env=None):
     # git answers from the repository alone: no global ignore of the machine (a test of one passes its own XDG_CONFIG_HOME)
     alone = {'GIT_CONFIG_GLOBAL': os.devnull, 'GIT_CONFIG_NOSYSTEM': '1', 'XDG_CONFIG_HOME': tempfile.mkdtemp()}
-    p = subprocess.run([sys.executable, '-I', SCRIPT, '--root', root, '--plugin-root', PLUGIN, '--json', *extra],
-                       capture_output=True, text=True, env={**os.environ, 'WH_CACHE_DIR': tempfile.mkdtemp(), **alone, **(env or {})})
+    # no plugin record of the machine the tests run on (a test of one passes its own CLAUDE_CODE_PLUGIN_CACHE_DIR)
+    plugins = {'CLAUDE_CODE_PLUGIN_CACHE_DIR': tempfile.mkdtemp()}
+    p = subprocess.run([sys.executable, '-I', SCRIPT, '--root', root, '--plugin-root', PLUGIN, '--json', *extra], capture_output=True,
+                       text=True, env={**os.environ, 'WH_CACHE_DIR': tempfile.mkdtemp(), **alone, **plugins, **(env or {})})
     return p.returncode, {(it['item'], it['estado']) for it in json.loads(p.stdout)}, json.loads(p.stdout)
 
 
@@ -489,7 +491,8 @@ class ChecarTest(unittest.TestCase):
         # absent file: no line; the text summary counts the accepted lines only when there are some
         os.remove(os.path.join(repo, '.claude', 'profile', 'check.json'))
         self.assertEqual(notes(run(repo)[2]), [])
-        alone = {'GIT_CONFIG_GLOBAL': os.devnull, 'GIT_CONFIG_NOSYSTEM': '1', 'XDG_CONFIG_HOME': self.tmp}
+        alone = {'GIT_CONFIG_GLOBAL': os.devnull, 'GIT_CONFIG_NOSYSTEM': '1', 'XDG_CONFIG_HOME': self.tmp,
+                 'CLAUDE_CODE_PLUGIN_CACHE_DIR': os.path.join(self.tmp, 'no-plugins')}
 
         def summary():
             out = subprocess.run([sys.executable, '-I', SCRIPT, '--root', repo, '--plugin-root', PLUGIN],
@@ -498,6 +501,43 @@ class ChecarTest(unittest.TestCase):
         self.assertNotIn('ACCEPTED', summary())
         self.write(repo, '.claude/profile/check.json', json.dumps({'accepted': ['repo map']}))
         self.assertRegex(summary(), r'^0 MISSING, 0 OUTDATED, \d+ WARN, 1 ACCEPTED$')
+
+    def test_plugin_version_against_the_marketplace_record(self):
+        import datetime
+        plugin = os.path.join(self.tmp, 'plugin')
+        self.write(plugin, '.claude-plugin/plugin.json', json.dumps({'name': 'wh', 'version': '0.9.1'}))
+        market = os.path.join(self.tmp, 'market')
+        self.write(market, '.claude-plugin/marketplace.json', json.dumps({'plugins': [{'name': 'wh', 'source': './plugins/wh'}]}))
+        cache = os.path.join(self.tmp, 'cache')
+        os.makedirs(cache)
+        repo = os.path.join(self.tmp, 'repo')
+        os.makedirs(repo)
+
+        def lines(theirs, kind='directory', stamp='2026-01-01T10:00:00.000Z'):
+            if theirs is not None:
+                self.write(market, 'plugins/wh/.claude-plugin/plugin.json', json.dumps({'name': 'wh', 'version': theirs}))
+                source = {'source': kind, 'repo' if kind == 'github' else 'path': 'x'}
+                self.write(cache, 'known_marketplaces.json', json.dumps(
+                    {'wh-harness': {'source': source, 'installLocation': market, 'lastUpdated': stamp}}))
+            _, _, itens = run(repo, '--plugin-root', plugin, env={'CLAUDE_CODE_PLUGIN_CACHE_DIR': cache})
+            return [(it['estado'], it['item'], it['detalhe']) for it in itens if it['item'] in ('plugin', 'marketplace')]
+        self.assertEqual(lines(None), [])  # no record: CI, a checkout run by hand
+        self.assertEqual(lines('0.9.1'), [('OK', 'plugin', '0.9.1')])
+        self.assertEqual(lines('0.10.0'), [('OUTDATED', 'plugin', '0.9.1 in use, the marketplace has 0.10.0: '
+                                                                  'claude plugin update wh@wh-harness, then a new session')])
+        today = datetime.date.today().isoformat()
+        self.assertEqual(lines('0.9.1', 'github', today + 'T08:00:00.000Z'),
+                         [('OK', 'plugin', '0.9.1 (marketplace copy of %s)' % today)])
+        self.assertEqual(lines('0.9.0', 'github', '2000-01-02T08:00:00.000Z'), [
+            ('OK', 'plugin', '0.9.1 (marketplace copy of 2000-01-02)'),
+            ('WARN', 'plugin', 'marketplace copy last refreshed 2000-01-02: claude plugin marketplace update wh-harness')])
+        self.write(repo, '.claude/settings.json', json.dumps(SETTINGS))  # declares github
+        self.assertEqual(lines('0.9.1'), [('OK', 'plugin', '0.9.1'),
+                                          ('WARN', 'marketplace', 'the project declares github, this machine reads directory')])
+        self.write(market, '.claude-plugin/marketplace.json', '{nope')
+        self.assertEqual(lines('0.9.1'), [])
+        self.write(cache, 'known_marketplaces.json', '{nope')
+        self.assertEqual(lines(None), [])
 
 
 if __name__ == '__main__':

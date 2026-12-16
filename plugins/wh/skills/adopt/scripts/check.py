@@ -8,6 +8,7 @@ Exits with 1 when there is any MISSING or OUTDATED, 0 otherwise.
 Usage:
   check.py [--root DIR] [--plugin-root DIR] [--json]
 """
+import datetime
 import glob
 import json
 import os
@@ -25,6 +26,7 @@ LIMIT_COMMON, LIMIT_SKILL = 3000, 4500  # characters
 CITE = re.compile(r'(profile|Profile|_common)`?\s+§\s+')
 CHAIN = re.compile(r'(?:\s*\([^)]*\))?\s*(?:,|and|or)\s+§\s+')
 MARKETPLACE, PLUGIN_ID = 'wh-harness', 'wh@wh-harness'
+STALE_DAYS = 30  # a github or git marketplace copy older than this warns
 CONTEXT_KEYS = {'glossario', 'features', 'indice_features', 'codegraph', 'class_name_globs', 'max_features',
                 'max_termos', 'max_simbolos', 'max_interage', 'min_score', 'min_prompt', 'max_chars', 'idioma',
                 'secoes'}
@@ -59,6 +61,24 @@ def template(path):
     text = read(path) or ''
     m = re.search(r'```markdown\n(.*?)```', text, re.S)
     return headings(m.group(1) if m else text)
+
+
+def load(path):
+    """The JSON of a file, or None when it is absent, unreadable or not JSON."""
+    try:
+        text = read(path)
+        return None if text is None else json.loads(text)
+    except ValueError:
+        return None
+
+
+def version_of(path):
+    """`version` of a plugin.json as a tuple of its integers, with its text; None when absent or of another shape."""
+    cfg = load(path)
+    ver = cfg.get('version') if isinstance(cfg, dict) else None
+    if not isinstance(ver, str) or not re.search(r'\d', ver):
+        return None
+    return tuple(int(n) for n in re.findall(r'\d+', ver)), ver
 
 
 def sections(text):
@@ -277,6 +297,53 @@ class Check:
         else:
             self.add('MISSING', 'settings.json', 'missing: ' + ', '.join(n for n, ok in (('extraKnownMarketplaces.' + MARKETPLACE, ok_mkt), ('enabledPlugins.' + PLUGIN_ID, ok_plg)) if not ok))
 
+    def plugin_record(self):
+        """(kind, lastUpdated, marketplace version) of this machine's `wh-harness` record, or None (no record, a file
+        unreadable or of another shape, a source that is not a relative path)."""
+        base = os.environ.get('CLAUDE_CODE_PLUGIN_CACHE_DIR') or os.path.join(os.path.expanduser('~'), '.claude', 'plugins')
+        known = load(os.path.join(base, 'known_marketplaces.json'))
+        rec = known.get(MARKETPLACE) if isinstance(known, dict) else None
+        if not isinstance(rec, dict) or not isinstance(rec.get('source'), dict) or not isinstance(rec.get('installLocation'), str):
+            return None
+        kind, where = rec['source'].get('source'), rec['installLocation']
+        market = load(os.path.join(where, '.claude-plugin', 'marketplace.json'))
+        plugins = market.get('plugins') if isinstance(market, dict) else None
+        entry = next((p for p in plugins if isinstance(p, dict) and p.get('name') == 'wh'), None) if isinstance(plugins, list) else None
+        src = entry.get('source') if entry else None
+        if not isinstance(kind, str) or not isinstance(src, str) or os.path.isabs(src):
+            return None
+        theirs = version_of(os.path.join(where, src, '.claude-plugin', 'plugin.json'))
+        stamp = rec.get('lastUpdated')
+        return (kind, stamp if isinstance(stamp, str) else '', theirs) if theirs else None
+
+    def plugin_version(self):
+        """The plugin version in use against the marketplace copy this machine reads (no record = no line)."""
+        mine, rec = version_of(os.path.join(self.plugin, '.claude-plugin', 'plugin.json')), self.plugin_record()
+        if not mine or not rec:
+            return
+        kind, stamp, theirs = rec
+        remote = kind in ('github', 'git')
+        if mine[0] < theirs[0]:
+            self.add('OUTDATED', 'plugin', '%s in use, the marketplace has %s: claude plugin update %s, then a new session' % (
+                mine[1], theirs[1], PLUGIN_ID))
+        elif remote and stamp:
+            self.add('OK', 'plugin', '%s (marketplace copy of %s)' % (mine[1], stamp[:10]))
+        else:
+            self.add('OK', 'plugin', mine[1])
+        try:
+            day = datetime.date.fromisoformat(stamp[:10])
+        except ValueError:
+            day = None
+        if remote and day and (datetime.date.today() - day).days > STALE_DAYS:
+            self.add('WARN', 'plugin', 'marketplace copy last refreshed %s: claude plugin marketplace update %s' % (stamp[:10], MARKETPLACE))
+        cfg = load(self.p('.claude', 'settings.json'))
+        declared = cfg.get('extraKnownMarketplaces') if isinstance(cfg, dict) else None
+        declared = declared.get(MARKETPLACE) if isinstance(declared, dict) else None
+        declared = declared.get('source') if isinstance(declared, dict) else None
+        declared = declared.get('source') if isinstance(declared, dict) else None
+        if isinstance(declared, str) and declared != kind:
+            self.add('WARN', 'marketplace', 'the project declares %s, this machine reads %s' % (declared, kind))
+
     def ignore_git(self):
         """What git says of each probe: {key: (state, source)}, state `repo` (a rule of a `.gitignore` of the repository),
         `outside` (the global ignore, `.git/info/exclude`: it holds in this clone only) or `no`. None when git cannot answer."""
@@ -493,6 +560,7 @@ class Check:
         self.shadow()
         self.context()
         self.settings()
+        self.plugin_version()  # `plugin()` in the plan: `self.plugin` is the plugin root
         self.gitignore()
         self.guardrail()
         self.secrets()
