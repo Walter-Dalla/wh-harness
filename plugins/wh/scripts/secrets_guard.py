@@ -373,9 +373,9 @@ def _dollar_paren(text, i):
 
 def _substitutions(text):
     """The command substitutions the shell would run in `text`: the text between backquotes and inside `$( … )` or
-    `$(( … ))`, unquoted or inside double quotes, and inside an unquoted `<( … )` or `>( … )`. Single quotes, a comment and the
-    body of a heredoc with a quoted delimiter are literal text: never read again (a commit message may quote a git
-    command)."""
+    `$(( … ))`, unquoted or inside double quotes, and inside an unquoted `<( … )` or `>( … )`. Single quotes, a
+    comment and the body of a heredoc with a quoted delimiter are literal text: never read again (a commit message
+    may quote a git command)."""
     out, i, n, double = [], 0, len(text), False
     while i < n:
         c = text[i]
