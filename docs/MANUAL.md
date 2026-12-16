@@ -59,7 +59,7 @@ Paths to the plugin's own files (templates, scripts, the retro) are written as `
 Practical consequences:
 
 - **The profile is read only by the skill.** It does not load on its own in the session; that is why it can be dense and factual.
-- **Target size:** `_common.md` ≤ 40 lines, `<skill>.md` ≤ 60. The excess becomes a repo doc the profile points at.
+- **Target size:** `_common.md` ≤ 3000 characters, `<skill>.md` ≤ 4500. The excess becomes a repo doc the profile points at. Over the target, `check.py` warns with the size, the three largest sections with who cites each (`profile § X` or `_common § X` in the plugin's skills and agents, read when the check runs) and the sections nobody cites; it never says a section is safe to move, because `impl-dev` and `impl-qa` read both profile files whole.
 - **No shadowing:** the plugin's skills have a prefix (`/wh:implementation`), so a project skill with the short name (`<repo>/.claude/skills/implementation/`) coexists with it, but confuses. When migrating a project that already had its own skills, their facts move into the profile and the old folder leaves (`git rm -r .claude/skills/<skill>`).
 - **Worktrees:** the profile is versioned, so every agent worktree is born with it.
 - **Profile commands run as code.** `profile_run.sh` and `acceptance.py` run the commands of the profile and of the plan with `bash -c`: adopt the harness only in a repository you trust (`SECURITY.md`, Trust model).
@@ -202,15 +202,17 @@ Two ways to have the plugin:
   claude plugin install wh@wh-harness
   ```
 
-- **Maintainer** (whoever edits the harness): from the directory, without push. Claude Code copies the plugin to a cache: after editing, run the `update` and open a new session (without it, the next session still loads the old version; seen in Claude Code 2.1.312).
+- **Maintainer** (whoever edits the harness): from the directory, without push. Current Claude Code reads a plugin from a directory marketplace in place: an edit loads at the next session or after `/reload-plugins`. Older versions copied the plugin to a cache, so an edit needed the `update` below and a new session (seen in Claude Code 2.1.312).
 
   ```bash
   git clone https://github.com/Walter-Dalla/wh-harness ~/walter-harness
   claude plugin marketplace add ~/walter-harness
   claude plugin install wh@wh-harness
   claude plugin list | grep -A4 'wh@'            # Status: ✔ enabled
-  claude plugin update wh@wh-harness             # after each edit in the harness
+  claude plugin update wh@wh-harness             # only on a Claude Code that copies the plugin to a cache
   ```
+
+**After updating.** For a GitHub marketplace, first `claude plugin marketplace update wh-harness` (the local copy of the marketplace is only as fresh as its last refresh, and Claude Code's auto-update is off by default for a marketplace that is not Anthropic's), then `claude plugin update wh@wh-harness`, then a new session. Then run `/wh:adopt check` at the root of each project that uses the plugin and fix what it prints: `OUTDATED plugin` (the update did not reach this session), `OUTDATED agents` (`/wh:adopt agents` copies the templates again), the `.claude/perfil/` layout of before 0.7.0 (`profile folder`, with the rename), and a `.claude/skills/` folder under an old name (`old skill`: `adotar`, `limpeza` and `perfil` are reported as the old names of `adopt`, `cleanup` and `profile`).
 
 **Session model for `/wh:implementation`.** The profile § Models chooses the subagents' model (no rule: `impl-enrich` on `fable` with `effort: medium` fixed in its frontmatter (`fable` is the family alias, not a pinned id: on Claude Code 2.1.322 the enricher dispatched with it ran Fable 5.2 (`claude-fable-5-2`), seen 2026-11-10; nothing is pinned, so a newer Fable arrives with the alias), the `code` QA, the structurer and the final QA of a small task with no contract item on `sonnet`, the rest on `opus`; `impl-enrich` and `impl-dev` ask for a one-hour prompt cache (`experimental: cacheTtl: 1h`, Claude Code 2.1.248+), because both are resumed minutes later with their whole context); the orchestrator runs on the session's model, and it pays most of the bill (72–77% of the cost in the two runs of the 2026-10-28 test drive, with the session on the most expensive model). For harness tasks, open the session with `claude --model opus`. Since 0.10.0 every report has a `## Cost` section: `agent_cost.py --session <id> --cwd <root>` reads the session's transcripts under `~/.claude/projects/` (read only) and prints tokens per agent and model with each one's share of the weighted tokens (input ×1, cache write ×1.25 or ×2 for the one-hour lifetime, cache read ×0.1, output ×5; not dollars).
 
@@ -232,7 +234,7 @@ The pending files stay `status: open` through the plan; the link is the marker, 
 
 **Two intakes.** `/wh:implementation <free text>`: raw request; the `impl-structure` subagent turns it into pending files, then the enricher reads them (since 0.10.0 a raw request that is a single change and names no pending file skips the structurer: the enricher works from the request). `/wh:implementation P-001 [P-003 | pending/P-00x.md]`: straight to the enricher, with those files. `/wh:implementation` alone, or with words that only say "all" (`all`, `todas as pendências`): every `status: open` file of `pending/`, and only that folder. Another folder is read only when the owner names it in the request (`intake.sh --dir <folder>`). `intake.sh` decides the mode and the slug in phase 1; a file intake that a `/wh:plan` plan covers becomes `INTAKE=plan` (§4.2).
 
-In a new project, the short path is `/wh:adopt` at the root: it runs the diagnosis (`plugins/wh/skills/adopt/scripts/check.py --root .`, one `OK`/`MISSING`/`WARN` line per piece), calls `/wh:profile`, seeds the glossary and the feature map when the repo has a domain, writes `context.json`, `settings.json` and `.gitignore`, copies the project's `Explore` and `Plan` agents, and validates with `--build` and a `--query` (§6). `/wh:adopt check` only diagnoses. What it does not do: `codegraph init` (the owner's decision), commit, and fattening the feature map (`/wh:feature-docs`). The steps below are the same path, by hand:
+In a new project, the short path is `/wh:adopt` at the root: it runs the diagnosis (`plugins/wh/skills/adopt/scripts/check.py --root .`, one line per piece, in the states `OK`, `MISSING`, `OUTDATED`, `WARN` and `ACCEPTED`), calls `/wh:profile`, seeds the glossary and the feature map when the repo has a domain, writes `context.json`, `settings.json` and `.gitignore`, copies the project's `Explore` and `Plan` agents, and validates with `--build` and a `--query` (§6). `/wh:adopt check` only diagnoses. What it does not do: `codegraph init` (the owner's decision), commit, and fattening the feature map (`/wh:feature-docs`). The steps below are the same path, by hand:
 
 1. **Repo map.** Have a `CLAUDE.md` (or `AGENTS.md`) at the root that says where each thing lives and which docs to read. It is the first source of the `profile` skill.
 2. **Common and per-skill profiles.** At the repo root, run `/wh:profile` (all skills) or `/wh:profile implementation` (one only). Review `.claude/profile/_common.md` and `.claude/profile/<skill>.md`, answer the `[inferred]` lines and check that `## Limits` says what no agent touches (production, secrets, the owner's database).
@@ -264,7 +266,7 @@ In a new project, the short path is `/wh:adopt` at the root: it runs the diagnos
    }
    ```
 
-   To pin a version, pin the marketplace to a commit: the harness publishes no release tags, so use the full SHA of the commit on `main` that bumped `version` to the release you want, in the field of the `source` your Claude Code version takes a commit in (the Claude Code marketplace reference lists them), or keep a fork at that commit. Without a pin, the project follows `main`.
+   To pin a version, pin the marketplace to a commit: the harness publishes no release tags, so use the commit on `main` that bumped `version` to the release you want, or keep a fork at that commit. The field is `ref` of the marketplace `source` (kind `github` or `git`, e.g. `{ "source": "github", "repo": "Walter-Dalla/wh-harness", "ref": "<sha>" }`): it takes a branch, a tag or the full lowercase SHA of a commit, the SHA from Claude Code 2.1.324 on (Claude Code marketplace reference). Without a pin, the project follows `main`.
 8. **Project agents** (`/wh:adopt agents`). Copy `plugins/wh/skills/adopt/templates/agents/Explore.md` and `Plan.md` to `<repo>/.claude/agents/`. A project agent with the same name as a native one wins (verified with `Explore` on Claude Code 2.1.319: a custom `model: sonnet` copy answered where the native runs on Haiku); a plugin agent gets the `wh:` namespace and does not replace the native, which is why the copy lives in the project. The copies follow the repo's rules the natives never see: CodeGraph navigation and the glossary and feature map read from `.claude/profile/` (the `prompt-graph` hook is `UserPromptSubmit`: it enriches the main session only, never a subagent's prompt), certainty marks (`[code file:line]`, `[doc file]`, `[inferred]`, `[undetermined]`) and the impact radius in `Plan`. `Explore` runs on `haiku`, `Plan` on `fable` with `effort: medium` (same as `impl-enrich`). The template carries no project fact; its `<!-- wh-template: <name> <n> -->` marker is what `check.py` compares (`MISSING`, `OUTDATED`, or `WARN` for an owner's file without a marker, never overwritten). Not overridden: `general-purpose` (the fallback of everything, tools `*`), `claude-code-guide`, `statusline-setup`.
 9. **Validate** before opening a session (see §6). Then commit `.claude/profile/`, `.claude/agents/` and `.claude/settings.json`.
 10. **Open a new session.** Hooks, plugins and agents load at session start.
@@ -401,6 +403,21 @@ service: —
 health: —
 ```
 
+### 5.6 `check.json`, the accepted list
+
+`.claude/profile/check.json` holds the diagnosis lines the owner decided to live with, so `/wh:adopt check` stops counting them:
+
+```json
+{"accepted": ["context.json", "profile implementation: sections —"]}
+```
+
+- An entry is an item name, `"context.json"`, which accepts every `WARN` and `MISSING` line of that item; or `<item>: <start of the detail>`, `"profile implementation: sections —"`, which accepts only the lines of that item whose detail starts with that text.
+- A matching line prints as `ACCEPTED`: it is not counted in `MISSING` or `WARN` and never makes the check exit 1. The text summary adds `, <d> ACCEPTED` only when there is at least one.
+- `OUTDATED` is never accepted (an old plugin or agent copy is fixed, not lived with), nor is `OK`.
+- An entry that matches no `WARN` or `MISSING` line (a typo, an item that was fixed, or one that only has `OUTDATED` or `OK` lines) gives `WARN check.json: accepted entry matches no line: <entry>`; a file that is not an object with a list under `"accepted"` gives `WARN check.json` and accepts nothing.
+
+This repo's own file accepts `context.json` (the `prompt-graph` hook is off here) and `settings.json` (the plugin is not declared in its own repository).
+
 ---
 
 ## 6. Validation and debugging
@@ -502,3 +519,4 @@ To turn off in one session only: `WH_PROMPT_GRAPH=0 claude`. To turn off in the 
 - **The orchestrator's phase table of `agent_cost.py` is read from tool calls.** A session resumed into a new transcript file has no run start, so no second table. On a large task phases 3 and 4 alternate by the last marker seen: those two rows are an estimate, their sum is not.
 - **`intake.sh --next` across branches:** ids come from the folder and the git history the clone knows; two branches never fetched can still take the same id.
 - **`_common.md` gained `## Secrets` in 0.15.0.** A profile written before it is `MISSING` in `check.py` (and `/wh:adopt check` exits 1) until `/wh:profile` adds the section: where the development secrets live and which tracked files hold placeholders only.
+- **The `plugin` line of `check.py` compares against a local copy.** It reads this machine's marketplace record (`known_marketplaces.json` under `CLAUDE_CODE_PLUGIN_CACHE_DIR`, else under the user's Claude plugins folder) and compares the version of the plugin running the check with the one in that marketplace: older = `OUTDATED plugin` with `claude plugin update wh@wh-harness`; no record = no line. For a GitHub or git marketplace the record is a local copy, only as fresh as its last refresh: the line carries the copy's date, a copy older than 30 days is a `WARN` with `claude plugin marketplace update wh-harness` (given next to an `OUTDATED plugin` line too), and a record with no `lastUpdated` gives `OK` with the bare version, so a release pushed since the last refresh is not seen. A project whose `settings.json` declares another source kind than this machine reads gets `WARN marketplace`. With a marketplace added from a directory, current Claude Code reads the plugin in place, so there the two versions are the same file and the line is always `OK`.
