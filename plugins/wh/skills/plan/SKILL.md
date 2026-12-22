@@ -1,8 +1,7 @@
 ---
 name: plan
-description: Consolidates pending files into an implementation plan: the planning half of /wh:implementation (environment, enricher analysis, the owner's questions, PLAN.md), stopping before any code. /wh:implementation then starts from that plan, at the execution phase.
+description: Consolidates pending files into an implementation plan: the planning half of /wh:implementation (environment, enricher analysis, the owner's questions, PLAN.md), stopping before any code. /wh:implementation then starts from that plan, at the execution phase. Use in the main session when the owner asks to plan or consolidate pending files, or a request, without implementing it yet ("plan P-092 and P-093", "consolidate the pending files").
 argument-hint: [P-NNN … | nothing = every open pending file | a request in words]
-disable-model-invocation: true
 ---
 
 # Plan (consolidate pending files)

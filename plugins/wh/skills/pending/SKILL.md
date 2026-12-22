@@ -1,8 +1,7 @@
 ---
 name: pending
-description: Capture mode for open items: from this call until the owner ends it, every message of the owner becomes one or more pending files (pending/P-NNN-<slug>.md) with locations and code references. Nothing is fixed, planned or committed; /wh:plan consolidates the files afterwards.
+description: Capture mode for open items: from this call until the owner ends it, every message of the owner becomes one or more pending files (pending/P-NNN-<slug>.md) with locations and code references. Nothing is fixed, planned or committed; /wh:plan consolidates the files afterwards. Use in the main session only when the owner asks in words to capture or write down pending items ("capture mode", "note these as pending"), never on your own initiative, because the mode stays on for the following messages.
 argument-hint: [the first items, or nothing: the next messages are the items]
-disable-model-invocation: true
 ---
 
 # Pending (capture mode)
