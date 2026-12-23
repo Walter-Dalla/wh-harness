@@ -124,6 +124,24 @@ class RefsTest(unittest.TestCase):
                     big.append('%s: %d bytes (cap %d)' % (os.path.relpath(path, ROOT), os.path.getsize(path), limit))
         self.assertEqual(big, [], '\n' + '\n'.join(big))
 
+    def test_no_skill_is_hidden_and_main_session_skills_say_so(self):
+        """The main session calls any skill the owner asks for in words: no frontmatter hides one from the model, and
+        the skills that only the main session runs say so in the description, which subagents see too."""
+        main_session = {'implementation', 'plan', 'quick', 'pending', 'deploy'}
+        paths = sorted(glob.glob(os.path.join(PLUGIN, 'skills', '*', 'SKILL.md')))
+        self.assertLessEqual(main_session, {os.path.basename(os.path.dirname(p)) for p in paths})
+        bad = []
+        for path in paths:
+            skill = os.path.basename(os.path.dirname(path))
+            with open(path, encoding='utf-8') as fh:
+                front = fh.read().split('---\n')[1]
+            if 'disable-model-invocation' in front:
+                bad.append(skill + ': disable-model-invocation')
+            description = re.search(r'^description: (.+)$', front, re.M).group(1)
+            if skill in main_session and 'Use in the main session' not in description:
+                bad.append(skill + ': no "Use in the main session" in the description')
+        self.assertEqual(bad, [])
+
 
 if __name__ == '__main__':
     unittest.main()

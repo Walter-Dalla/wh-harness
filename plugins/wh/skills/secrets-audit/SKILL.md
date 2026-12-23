@@ -2,7 +2,6 @@
 name: secrets-audit
 description: Audits a repository for secrets in its files and history: scans, reports by severity without the values, prepares a history rewrite in a mirror clone and stops. Use for "audit the secrets", "is there a password in the history", or when check.py prints MISSING secrets.
 argument-hint: [path of another repository; nothing = the current one]
-disable-model-invocation: true
 ---
 
 # Secrets audit
