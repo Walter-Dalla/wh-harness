@@ -1,7 +1,6 @@
 ---
 name: deploy
-description: Publishes the repository to production and verifies the public URL; rollback, backup/restore, secret rotation, server setup. Target and commands come from .claude/profile/deploy.md.
-disable-model-invocation: true
+description: Publishes the repository to production and verifies the public URL; rollback, backup/restore, secret rotation, server setup. Target and commands come from .claude/profile/deploy.md. Use in the main session only when the owner asks for it in words in this conversation (deploy, publish, roll back, restore), never as a step of another task or because the code looks ready.
 ---
 
 # Deploy

@@ -1,8 +1,7 @@
 ---
 name: quick
-description: Light route for a small change (a label, a visible text, a style value, a one-line fix): one edit, one check, one commit and the PR, with no enricher, QA agent, retro or report. A size gate sends anything larger to /wh:implementation.
+description: Light route for a small change (a label, a visible text, a style value, a one-line fix): one edit, one check, one commit and the PR, with no enricher, QA agent, retro or report. A size gate sends anything larger to /wh:implementation. Use in the main session when the owner asks in words for one change of that size, names the quick or light route, or accepts it when /wh:implementation offers it.
 argument-hint: <the change, in one sentence>
-disable-model-invocation: true
 model: sonnet
 effort: low
 ---

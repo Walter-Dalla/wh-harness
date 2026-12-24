@@ -1,6 +1,6 @@
 # Environment and protocol of `/wh:implementation`
 
-Everything runs in the `_common` § Clone checkout (the orchestrator's session opens there) and in the agent worktrees born from it. The clone's native toolchain. The limits of `_common` § Limits hold for every agent (the owner's ports, production, real MCPs). No subagent calls `wh:implementation` through `Skill`: it is the main session's, on the owner's request.
+Everything runs in the `_common` § Clone checkout (the orchestrator's session opens there) and in the agent worktrees born from it. The clone's native toolchain. The limits of `_common` § Limits hold for every agent (the owner's ports, production, real MCPs). No subagent calls `wh:implementation`, `wh:plan`, `wh:quick`, `wh:pending`, `wh:deploy` or `wh:secrets-audit` through `Skill`: they are the main session's, on the owner's request.
 
 ## Ports
 
