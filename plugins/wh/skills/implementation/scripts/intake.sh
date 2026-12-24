@@ -3,7 +3,7 @@
 # resolves the pending files and the slug, or gives the next free pending id. `KEY=VALUE` lines on stdout.
 #
 #   intake.sh <root> [--dir <folder>] [--no-plan] [<P-NNN | path.md | text>…]
-#                                             PENDING_DIR=, INTAKE=file|raw|plan, PENDING=, SLUG=, [BLOCKED=,] INTAKE OK
+#                                             PENDING_DIR=, INTAKE=file|raw|plan, PENDING=, SLUG=, [BLOCKED=,] [LARGE=,] INTAKE OK
 #   intake.sh <root> [--dir <folder>] --next   P-NNN (highest id in the folder, its done/ or the git history + 1)
 #
 # Pending folder: <root>/pending/, always; `--dir <folder>` (relative to <root>, or absolute) redirects this call to a
@@ -22,7 +22,11 @@
 # covers is `INTAKE=plan`: SLUG= and PENDING= are the plan's, plus UNPLANNED= (open files no plan covers) and
 # OTHER_PLANS= (the other plans, oldest first). With no argument the oldest plan wins; with ids or paths, only the
 # plan that lists exactly those files. `--no-plan` (the call of /wh:plan itself) ignores every plan.
+# A no-argument call whose intake stays `file` and takes more than $large files prints `LARGE=<count>` (the files
+# taken, the blocked ones apart) right before INTAKE OK; PENDING= still lists every file.
 set -u
+
+large=15
 
 fail() { echo "INTAKE FAILED: $*"; exit 1; }
 # The lowercase expansion below needs bash 4 (macOS ships 3.2).
@@ -186,5 +190,8 @@ fi
 if [ "$intake" = plan ]; then
   echo "UNPLANNED=${unplanned% }"
   echo "OTHER_PLANS=${others% }"
+fi
+if [ "$named" -eq 0 ] && [ "$intake" = file ] && [ ${#list[@]} -gt "$large" ]; then
+  echo "LARGE=${#list[@]}"
 fi
 echo "INTAKE OK"

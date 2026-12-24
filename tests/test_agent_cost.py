@@ -268,6 +268,22 @@ class AgentCostTest(unittest.TestCase):
         self.put('s-1.jsonl', [START, req('a', 10, bash('bash scripts/plan_state.sh check r s'))])
         self.assertEqual(self.phase_rows(self.run_cost()), [('2 Enrich', 1)])
 
+    def test_bash_option_cluster_with_o_takes_its_value(self):
+        forms = [   # each runs right after a wh:impl-enrich request (phase 2)
+            ('bash -eo pipefail /p/scripts/merge_lane.sh x', '3 Execute'),
+            ('bash -euo pipefail /p/scripts/merge_lane.sh', '3 Execute'),
+            ('sh -o errexit /p/scripts/merge_lane.sh', '3 Execute'),
+            ('bash +o posix /p/scripts/merge_lane.sh', '3 Execute'),
+            ('bash -no pipefail /p/scripts/merge_lane.sh', '2 Enrich'),   # n: checks the syntax, runs nothing
+            ('bash -eo pipefail', '2 Enrich'),   # the value, then no script
+            ('bash -eo merge_lane.sh', '2 Enrich'),   # the script name is the option's value
+        ]
+        for command, phase in forms:
+            with self.subTest(command=command):
+                self.put('s-1.jsonl', [START, req('e', 10, agent('wh:impl-enrich')), req('a', 10, bash(command))])
+                rows = self.phase_rows(self.run_cost())
+                self.assertEqual(rows, [('2 Enrich', 2)] if phase == '2 Enrich' else [('2 Enrich', 1), (phase, 1)])
+
     def test_malformed_blocks_are_ignored(self):
         self.put('s-1.jsonl', [
             json.dumps({'type': 'user', 'message': {'content': ['not a dict', {'type': 'text', 'text': 5}]}}),

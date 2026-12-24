@@ -8,10 +8,10 @@
 
 It works in any repository because it keeps two things apart:
 
-- **Procedures** live in the plugin: skills, subagents and two hooks. They never name a project command.
+- **Procedures** live in the plugin: skills, subagents and three hooks. They never name a project command.
 - **Facts** live in your project: build and test commands, ports, docs, limits and glossary, in `.claude/profile/`.
 
-The same `/wh:implementation` drives a .NET + Godot game, a Node API or a Python CLI with no project-specific text in the skill.
+The same `/wh:implementation` drives a web API, a desktop client or a command-line tool with no project-specific text in the skill.
 
 The profile commands and the plan's acceptance commands run as code on your machine: adopt the harness only in repositories you trust (`SECURITY.md`, Trust model).
 
@@ -52,7 +52,7 @@ To offer the plugin to everyone who works on a repository, declare it in that re
 }
 ```
 
-Update later with `claude plugin update wh@wh-harness`, then open a new session.
+Update later with `claude plugin update wh@wh-harness`, then open a new session and run `/wh:adopt check` in each project that uses the plugin (`docs/MANUAL.md`, "After updating").
 
 ## Quick start
 
@@ -82,7 +82,7 @@ In a new Claude Code session at the root of your repository:
 | `/wh:secrets-audit` | Audits the repository's history and tree for secrets, reports by severity without values and prepares the rewrite; only you force-push |
 | `/wh:start-app`, `/wh:deploy` | Run the app and publish it, each from its own profile |
 
-The plugin also ships four subagents used by `/wh:implementation` (`wh:impl-structure`, `wh:impl-enrich`, `wh:impl-dev`, `wh:impl-qa`) and `prompt-graph`, a deterministic `UserPromptSubmit` hook (no LLM, no network) that adds pointers from your glossary, feature map and CodeGraph index to each prompt. The hook runs only in a project that has `.claude/profile/context.json`. A second hook, the secrets guard (`PreToolUse`), scans commits and pushes with gitleaks when it is installed, refuses a literal credential written to a file git would track and the read of a `.env` file; it runs only in a project that has `.claude/profile/`, never blocks on its own error and is turned off with `WH_SECRETS_GUARD=0`.
+The plugin also ships four subagents used by `/wh:implementation` (`wh:impl-structure`, `wh:impl-enrich`, `wh:impl-dev`, `wh:impl-qa`) and `prompt-graph`, a deterministic `UserPromptSubmit` hook (no LLM, no network) that adds pointers from your glossary, feature map and CodeGraph index to each prompt. The hook runs only in a project that has `.claude/profile/context.json`. A second hook, the secrets guard (`PreToolUse`), scans commits and pushes with gitleaks when it is installed, refuses a literal credential written to a file git would track and the read of a `.env` file; it runs only in a project that has `.claude/profile/`, never blocks on its own error and is turned off with `WH_SECRETS_GUARD=0`. A third hook, the CodeGraph guard (`PreToolUse`), refuses a read of code the CodeGraph index lists until the agent has queried the index; it runs only in a project that has `.claude/profile/` and a `.codegraph/` index, never blocks on its own error and is turned off with `WH_CODEGRAPH_GUARD=0`.
 
 ## How it works
 
@@ -111,11 +111,11 @@ Each skill reads its facts at load time from `.claude/profile/`, and cites a pro
 
 | Where | What |
 |---|---|
-| [walter-dalla.github.io/wh-harness](https://walter-dalla.github.io/wh-harness/) | Interactive page that walks through the `/wh:implementation` flow, phase by phase (in Portuguese) |
+| [walter-dalla.github.io/wh-harness](https://walter-dalla.github.io/wh-harness/) | Interactive page that walks through the `/wh:implementation` flow, phase by phase (in Portuguese and English) |
 | [`docs/MANUAL.md`](docs/MANUAL.md) | Technical manual: profile injection, the `prompt-graph` hook, onboarding step by step, file formats, debugging, known limits |
 | [`plugins/wh/README.md`](plugins/wh/README.md) | The plugin's own short reference |
-| [`examples/demo`](examples/demo) | A tiny bakery project with profiles, a glossary and a feature map |
-| [`docs/testes/`](docs/testes) | Reports of measured test-drive runs |
+| [`examples/demo`](examples/demo) | A tiny tool-rental project with profiles, a glossary and a feature map |
+| [`docs/test-drives/`](docs/test-drives) | Reports of measured test-drive runs |
 
 ## Contributing
 

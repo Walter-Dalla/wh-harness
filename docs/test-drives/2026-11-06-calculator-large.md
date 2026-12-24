@@ -1,4 +1,4 @@
-# Test drive 2 · calculadora, large task · 2026-11-06
+# Test drive 2 · calculator, large task · 2026-11-06
 
 Second end-to-end run of `/wh:implementation`, now on plugin `wh` 0.6.0 (uncommitted working tree, Claude Code 2.1.319), to cover what the 2026-10-28 test drive did not exercise: `impl-dev` lanes in worktrees, `BOARD.md`, `progress/`, `scope.sh`, queries, code QA per lane. One headless run (`run.sh 3 … --permission-mode bypassPermissions --dangerously-skip-permissions --model opus`) in `<home>/calc-harness-test`, from `main` (f846fe2), local bare remote, no owner.
 

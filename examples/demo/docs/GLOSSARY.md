@@ -1,31 +1,32 @@
 # Glossary — business language ↔ code language
 
-## Orders
+## Rentals
 
 | Business | Code | Avoid / note |
 |---|---|---|
-| Order (what a customer asks for) | `Order`, `OrderService` | "ticket", "request" |
-| Order line | `OrderLine` | |
-| Pickup slot | `PickupSlot` | "appointment" |
-| Cancel an order | cancel (`POST /orders/cancel`) | "delete" an order |
+| Rental (one tool, one member, two dates) | `Rental`, `RentalService` | "booking", "hire" |
+| Pickup window | `PickupWindow` | "appointment" |
+| Return (the member brings the tool back) | `ToolReturn` | "drop-off" |
+| Cancel a rental | cancel (`POST /rentals/cancel`) | "delete" a rental |
 
-## Stock
-
-| Business | Code | Avoid / note |
-|---|---|---|
-| Pantry (raw ingredients) | `Pantry`, `PantryItem` | "inventory" (inventory is finished goods) |
-| Shelf (finished goods for sale) | `Shelf`, `ShelfStock` | "showcase" |
-| Batch (one oven run) | `Batch`, `BakeSchedule` | |
-
-## Loyalty
+## Inventory
 
 | Business | Code | Avoid / note |
 |---|---|---|
-| Stamp card | `StampCard` | "points card" |
-| Free item reward | `Reward` | "coupon" (coupons are marketing) |
+| Tool (one physical item, with its own number) | `Tool` | "equipment" |
+| Rack (tools ready to rent) | `Rack`, `RackSlot` | "shelf" |
+| Maintenance (a tool off the rack for repair) | `MaintenanceJob`, `MaintenanceSchedule` | "return" (a return ends a rental) |
+
+## Membership
+
+| Business | Code | Avoid / note |
+|---|---|---|
+| Member card | `MemberCard` | "club card" |
+| Member points | `MemberPoints` | "credits" |
+| Free rental day | `FreeDay` | "coupon" (coupons are marketing) |
 
 ## Pitfalls
 
-| In code | Means | Why |
+| In the code | Means | Why |
 |---|---|---|
-| `Inventry` | shelf stock table | historic typo |
+| `Maintenence` | maintenance job table | historic typo |

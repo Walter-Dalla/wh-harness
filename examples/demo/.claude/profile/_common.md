@@ -4,7 +4,7 @@
 — (the current checkout) [inferred]
 
 ## Toolchain
-Build and test: native `dotnet`; local HTTP: `curl`; kill a process: `kill <pid>`. [inferred]
+Build and test: `make`; local HTTP: `curl`; kill a process: `kill <pid>`. [inferred]
 
 ## Git
 Main branch: `main`. PR remote: `origin`. Protected: `main`. [inferred]
@@ -13,7 +13,7 @@ Main branch: `main`. PR remote: `origin`. Protected: `main`. [inferred]
 The owner's: `5000`. Range for the `/wh:implementation` agents: `5100–5105`. Visual/e2e QA: from `5108` up. [inferred]
 
 ## Navigation
-`.codegraph/` present (C#): `codegraph explore -p . "<symbols or question>"` (worktree: `codegraph init -y .` once; `codegraph sync .` after editing). Docs and configs: `grep`/`Read`. [context.json]
+`.codegraph/` present: `codegraph explore -p . "<symbols or question>"` (worktree: `codegraph init -y .` once; `codegraph sync .` after editing). Docs and configs: `grep`/`Read`. [context.json]
 
 ## Docs
 `docs/GLOSSARY.md` — glossary (business × code × terms to avoid). [context.json]
