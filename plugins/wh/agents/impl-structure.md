@@ -17,7 +17,7 @@ The prompt gives:
 - `Request: <verbatim>`;
 - `prompt-graph context: <block or —>`.
 
-Tools (RTK, CodeGraph): `${CLAUDE_PLUGIN_ROOT}/skills/implementation/ENVIRONMENT.md` § Tools; each only if installed and, when present, mandatory from the first step.
+Tools (RTK, CodeGraph): `${CLAUDE_PLUGIN_ROOT}/skills/implementation/ENVIRONMENT.md` § Tools; each only if installed and, when present, mandatory from the first step. With `rtk` installed, type `rtk read`, `rtk ls`, `rtk grep` yourself from the first command, each part of a compound included; `rtk proxy grep` when the list must be complete.
 
 **Certainty:** every line of Locations and Code references carries its source: `[code file:line]`, `[doc file]` or `[inferred]`. A location resting only on `[inferred]` is a hint for the enricher, never a fact.
 
