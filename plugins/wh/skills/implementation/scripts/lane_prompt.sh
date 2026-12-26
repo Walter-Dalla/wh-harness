@@ -9,21 +9,22 @@
 # (a run on `master`, or on a base branch the owner named, needs no flag); without that file, main and origin.
 # `Profile:` is the copy in the integration worktree (.claude/worktrees/impl-<slug>) when it has one: the clone's
 # checkout stays on <main> and its profile goes stale as soon as a lane updates it.
-# Run at the repository root (any branch). Without --qa: the lane prompt (needs .impl/<slug>/<lane>.md and the
-# branch impl/<slug>; the port is the word after `port ` on the lane file's first line, else —; `Kind:` is simple or complex, from
-# the lane file's `Kind:` header line read by lane_kind of lane_scope_lib.sh, and complex when that line is missing or
-# not valid: a lane written by hand still dispatches, plan_lint.sh is the gate). `Known red:` is
+# Run at the repository root (any branch). Without --qa: the lane prompt (needs .impl/<slug>/<lane>.md and the branch
+# impl/<slug>; the port is the word after `port ` on the lane file's first line, else —; `Kind:` is simple or complex,
+# from the lane file's `Kind:` header line read by lane_kind of lane_scope_lib.sh, and complex when that line is
+# missing or not valid: a lane written by hand still dispatches, plan_lint.sh is the gate). `Known red:` is
 # .impl/<slug>/known-red.md when the orchestrator wrote one (not empty): reds already at the base; else —. Both QA
 # prompts end with the same `Known red:` line.
 # --qa with a lane: fetches <remote>, writes `git diff <merge-base>...<remote>/impl/<slug>-<lane>` to
 # .impl/<slug>/qa/<lane>.diff and prints the code QA prompt; its `Plan:` field is `Plan: <path>, Decisions at lines
-# <a>-<b>.` when PLAN.md exists and has a Decisions block (up to the line before the next `## ` heading, else the end of
-# the file; a block that starts with a `Decisions:` line and not with a `## Decisions` heading also ends before the
+# <a>-<b>.` when PLAN.md exists and has a Decisions block (up to the line before the next `## ` heading, else the end
+# of the file; a block that starts with a `Decisions:` line and not with a `## Decisions` heading also ends before the
 # first table row), so the QA reads only that.
-# --qa code: the same diff over <remote>/impl/<slug> against <main> (no lane file, `Plan:` with the path alone). --qa final: fetches and prints the final QA prompt (no diff). --retro no (QA prompts): the
-# `Retro:` field is `—` and the QA writes no retro (small task). --retest (QA prompts): `Output:` and `Retro:` are
-# qa/<lane>-retest.md and retros/qa-<lane>-retest.md, never an earlier run's files: when qa/<lane>-retest.md
-# exists, the suffix is -retest-2, then -retest-3…, the first whose qa/<lane>-retest-<n>.md does not exist.
+# --qa code: the same diff over <remote>/impl/<slug> against <main> (no lane file, `Plan:` with the path alone). --qa
+# final: fetches and prints the final QA prompt (no diff). --retro no (QA prompts): the `Retro:` field is `—` and the
+# QA writes no retro (small task). --retest (QA prompts): `Output:` and `Retro:` are qa/<lane>-retest.md and
+# retros/qa-<lane>-retest.md, never an earlier run's files: when qa/<lane>-retest.md exists, the suffix is -retest-2,
+# then -retest-3…, the first whose qa/<lane>-retest-<n>.md does not exist.
 # Exit 1 with `LANE_PROMPT FAILED: <reason>`: bad call, not the root, lane file missing, ref missing.
 set -u
 
