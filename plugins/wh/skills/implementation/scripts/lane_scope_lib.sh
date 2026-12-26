@@ -9,7 +9,8 @@
 #                           `kind` to simple, complex or empty (`mechanical` reads as simple, `structural` as complex:
 #                           older project profiles), `kind_reason` to the text after the value without its leading
 #                           spaces, `·`, `-`, `:` and `—`, and `kind_raw` to `none` (no such line), `bad` (the value
-#                           is not one of the four words) or `ok`
+#                           is not one of the four words, or a `|` follows it) or `ok`. The template line of LANES.md
+#                           left unfilled is not valid: `simple|complex` is `bad`, the reason `<reason>` is empty
 
 # Only the lane header (before the first "## "), and of it only the lines that start with a scope label: prose in
 # `Context:`, `Pair:` or a note line grants no scope. The three labels may share the `Owns:` line (LANES.md).
@@ -38,9 +39,10 @@ lane_kind() {
   [ -n "$line" ] || return 0
   kind_raw=bad
   [[ $line =~ ^Kind:[[:space:]]*(simple|mechanical|complex|structural)([^[:alnum:]_].*)?$ ]] || return 0
+  rest=${BASH_REMATCH[2]}
+  case ${rest#"${rest%%[![:space:]]*}"} in '|'*) return 0 ;; esac  # the template's `simple|complex`
   kind_raw=ok
   case ${BASH_REMATCH[1]} in simple|mechanical) kind=simple ;; *) kind=complex ;; esac
-  rest=${BASH_REMATCH[2]}
   while :; do
     case $rest in
       [[:space:]]*|-*|:*) rest=${rest#?} ;;
@@ -49,5 +51,5 @@ lane_kind() {
       *) break ;;
     esac
   done
-  kind_reason=$rest
+  [ "${rest%"${rest##*[![:space:]]}"}" = '<reason>' ] || kind_reason=$rest
 }

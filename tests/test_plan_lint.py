@@ -236,6 +236,10 @@ class KindTest(unittest.TestCase):
                           ('Kind: Simple · x\n', 'not simple or complex'),
                           ('Kind: simple_x · x\n', 'not simple or complex'),
                           ('Kind:\n', 'not simple or complex'),
+                          ('Kind: simple|complex · <reason>\n', 'not simple or complex'),  # the unfilled template
+                          ('Kind: simple | complex · x\n', 'not simple or complex'),
+                          ('Kind: simple · <reason>\n', 'no reason'),
+                          ('Kind: complex · <reason> \n', 'no reason'),
                           ('Kind: big · x\nKind: simple · the first line counts\n', 'not simple or complex'),
                           ('kind: simple · x\n', 'no Kind: line'),
                           ('', 'no Kind: line'),
@@ -271,6 +275,8 @@ class KindTest(unittest.TestCase):
                                ('Kind: mechanical', 'simple||ok'),
                                ('Kind: structural · x', 'complex|x|ok'),
                                ('Kind: complex — a: b - c', 'complex|a: b - c|ok'),
+                               ('Kind: simple · <reason> given | here', 'simple|<reason> given | here|ok'),
+                               ('Kind: simple|complex · <reason>', '||bad'),
                                ('Kind: simpler · x', '||bad'),
                                ('kind: simple · x', '||none')):
             with self.subTest(line=line):

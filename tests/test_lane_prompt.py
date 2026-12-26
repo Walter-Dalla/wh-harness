@@ -82,7 +82,8 @@ class LanePromptTest(unittest.TestCase):
         self.assertEqual(self.prompt('f1')[5], 'Kind: complex.')  # the shared fixture has no Kind: line
         for line, expected in (('Kind: simple · x', 'Kind: simple.'), ('Kind: mechanical · x', 'Kind: simple.'),
                                ('Kind: complex · x', 'Kind: complex.'), ('Kind: structural · x', 'Kind: complex.'),
-                               ('Kind: Simple · x', 'Kind: complex.')):
+                               ('Kind: Simple · x', 'Kind: complex.'),
+                               ('Kind: simple|complex · <reason>', 'Kind: complex.')):
             with self.subTest(line=line):
                 self.write('.impl/demo/f1.md', LANE.replace('Pair: —.\n', 'Pair: —.\n%s\n' % line))
                 self.assertEqual(self.prompt('f1')[4:6], ['Port: 5101. Board: %s/BOARD.md.' % self.impl, expected])
