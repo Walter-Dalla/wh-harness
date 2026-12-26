@@ -1,0 +1,159 @@
+"""Tests for locations.py against a temporary git repository.
+
+    python3 -m unittest tests.test_locations
+"""
+import os
+import shutil
+import subprocess
+import sys
+import tempfile
+import unittest
+
+from tests.test_scripts import git, GIT_ENV, SCRIPTS
+
+SCRIPT = os.path.join(SCRIPTS, 'locations.py')
+
+
+class RepoCase(unittest.TestCase):
+    def setUp(self):
+        self.tmp = tempfile.mkdtemp()
+        self.repo = os.path.join(self.tmp, 'repo')
+        os.makedirs(self.repo)
+        git(self.repo, 'init', '-q', '-b', 'main', '.')
+        git(self.repo, 'config', 'color.ui', 'always')  # the output must not depend on user config
+        self.write('src/a.py', 'def lane_head():\n    return 1\n\nlane_head()\n')
+        self.write('README.md', 'one\n')
+
+    def tearDown(self):
+        shutil.rmtree(self.tmp)
+
+    def write(self, rel, text):
+        path = os.path.join(self.repo, rel)
+        os.makedirs(os.path.dirname(path), exist_ok=True)
+        with open(path, 'w', encoding='utf-8') as fh:
+            fh.write(text)
+
+    def script(self, *args, **kwargs):
+        git(self.repo, 'add', '-A')
+        return subprocess.run([sys.executable, '-I', SCRIPT, *args], cwd=self.tmp, env=GIT_ENV, text=True,
+                              encoding='utf-8', **dict({'stdout': subprocess.PIPE}, **kwargs))
+
+    def check(self, text):
+        """(exit, output lines) of a file `doc.md` outside the repository with this text."""
+        with open(os.path.join(self.tmp, 'doc.md'), 'w', encoding='utf-8') as fh:
+            fh.write(text)
+        p = self.script(self.repo, 'doc.md')
+        return p.returncode, p.stdout.splitlines()
+
+    def one(self, line, code, expected):
+        """A one-line plain file gives this exit and this single line (None: no line)."""
+        got, lines = self.check(line + '\n')
+        self.assertEqual(lines[:-1], [] if expected is None else ['doc.md:1 · ' + expected])
+        self.assertEqual(got, code)
+
+
+class PathsTest(RepoCase):
+    def test_tracked_path_and_range(self):
+        self.one('`src/a.py`', 0, 'OK · src/a.py · 4 lines')
+        self.one('`src/a.py:4`', 0, 'OK · src/a.py:4 · 4 lines')
+        self.one('`src/a.py:2-4`', 0, 'OK · src/a.py:2-4 · 4 lines')
+        self.one('`README.md`', 0, 'OK · README.md · 1 lines')
+        self.one('`src/a.py:5`', 1, 'LINE · src/a.py:5 · 4 lines')
+        self.one('`src/a.py:2-5`', 1, 'LINE · src/a.py:2-5 · 4 lines')
+        self.one('`src/a.py:5-2`', 1, 'LINE · src/a.py:5-2 · 4 lines')
+
+    def test_last_line_without_a_newline_is_not_past_the_end(self):
+        self.write('src/open.txt', 'one\ntwo')
+        self.write('src/empty.txt', '')
+        self.one('`src/open.txt:2`', 0, 'OK · src/open.txt:2 · 1 lines')
+        self.one('`src/open.txt:3`', 1, 'LINE · src/open.txt:3 · 1 lines')
+        self.one('`src/empty.txt:1`', 1, 'LINE · src/empty.txt:1 · 0 lines')
+
+    def test_symlink_is_never_opened(self):
+        os.symlink(os.path.join(self.tmp, 'nowhere'), os.path.join(self.repo, 'src', 'link'))
+        self.one('`src/link:9`', 0, 'OK · src/link:9 · — lines')
+
+    def test_name_with_accent(self):
+        self.write('src/ação.txt', 'x\n')
+        self.one('`src/ação.txt`', 0, 'OK · src/ação.txt · 1 lines')
+
+    def test_folder(self):
+        self.one('`src/`', 0, 'DIR · src/ · folder')
+        self.one('`src`', 0, 'DIR · src · folder')
+
+    def test_new_path(self):
+        self.one('`src/b.py` (new)', 0, 'NEW · src/b.py · folder tracked')
+        self.one('`src/b.py` (new, from item 2)', 0, 'NEW · src/b.py · folder tracked')
+        self.one('`lib/` (new)', 0, 'NEW · lib/ · folder tracked')
+        self.one('`lib/b.py` (new)', 1, 'NEW · lib/b.py · folder unknown')
+        self.one('`/b.py` (new)', 1, 'NEW · /b.py · folder unknown')
+
+    def test_missing_path(self):
+        self.one('`src/b.py`', 1, 'MISSING · src/b.py · not tracked')
+        self.one('`../doc.md`', 1, 'MISSING · ../doc.md · not tracked')
+        outside = os.path.join(self.tmp, 'doc.md')
+        self.one('`%s`' % outside, 1, 'MISSING · %s · not tracked' % outside)
+
+    def test_tokens_that_are_not_paths(self):
+        for token in ('run src/a.py', '<root>/x', '$HOME/x', 'src/*', 'a/b|c', 'a/b>c', '[plan: src/x]', ':src/x',
+                      'Owns:', 'opus', 'CONSULT.md', 'gone.py:3'):
+            with self.subTest(token=token):
+                self.one('`%s`' % token, 0, None)
+
+    def test_pending_file_reads_two_sections(self):
+        code, lines = self.check(
+            '# P-001\n\n`gone/0.py`\n\n## Locations\n- `src/a.py:2` (§ X) — unlike `gone/1.py`, (new)\n'
+            '- `gone/2.py` — why (new)\n### Sub\n`src/`\n\n## Failure\n`gone/3.py`\n\n'
+            '## Code references\n- `src/a.py:9` — like `README.md`\n\n# End\n`gone/4.py`\n')
+        self.assertEqual(lines, ['doc.md:6 · OK · src/a.py:2 · 4 lines',
+                                 'doc.md:7 · MISSING · gone/2.py · not tracked',
+                                 'doc.md:9 · DIR · src/ · folder',
+                                 'doc.md:15 · LINE · src/a.py:9 · 4 lines',
+                                 'doc.md:15 · OK · README.md · 1 lines',
+                                 'LOCATIONS: 5 checked, 2 problem(s)'])
+        self.assertEqual(code, 1)
+
+    def test_plain_file_is_read_whole(self):
+        code, lines = self.check('# Doc\n`src/a.py` — and `README.md`\n## Other\n`src/`\n')
+        self.assertEqual(lines, ['doc.md:2 · OK · src/a.py · 4 lines', 'doc.md:2 · OK · README.md · 1 lines',
+                                 'doc.md:4 · DIR · src/ · folder', 'LOCATIONS: 3 checked, 0 problem(s)'])
+        self.assertEqual(code, 0)
+
+    def test_fence_is_skipped(self):
+        code, lines = self.check('```\n## Locations\n`gone/1.py`\n```\n````md\n```\n`gone/2.py`\n```\n````\n`src/`\n')
+        self.assertEqual(lines, ['doc.md:10 · DIR · src/ · folder', 'LOCATIONS: 1 checked, 0 problem(s)'])
+        self.assertEqual(code, 0)
+
+    def test_empty_file(self):
+        self.assertEqual(self.check(''), (0, ['LOCATIONS: 0 checked, 0 problem(s)']))
+
+    def test_several_files_in_one_call(self):
+        for name in ('one.md', 'two.md'):
+            with open(os.path.join(self.tmp, name), 'w', encoding='utf-8') as fh:
+                fh.write('`gone/x`\n')
+        p = self.script(self.repo, 'one.md', 'two.md')
+        self.assertEqual(p.stdout, 'one.md:1 · MISSING · gone/x · not tracked\n'
+                                   'two.md:1 · MISSING · gone/x · not tracked\nLOCATIONS: 2 checked, 2 problem(s)\n')
+        self.assertEqual(p.returncode, 1)
+
+    def test_bad_call(self):
+        plain = os.path.join(self.tmp, 'plain')
+        os.makedirs(plain)
+        for args in ((), (self.repo,), ('', 'doc.md'), (plain, 'doc.md'), (self.repo, 'absent.md'), (self.repo, plain)):
+            with self.subTest(args=args):
+                p = self.script(*args)
+                self.assertEqual(p.returncode, 2)
+                self.assertRegex(p.stdout, r'\ALOCATIONS FAILED: [^\n]+\n\Z')
+
+    @unittest.skipUnless(os.path.exists('/dev/full'), 'no /dev/full')
+    def test_exit_does_not_depend_on_the_write(self):
+        self.check('`gone/x`\n')
+        with open('/dev/full', 'w') as full:
+            self.assertEqual(self.script(self.repo, 'doc.md', stdout=full).returncode, 1)
+        p = subprocess.run(['bash', '-c', '"$@" >&-', '_', sys.executable, '-I', SCRIPT, self.repo, 'doc.md'],
+                           cwd=self.tmp, env=GIT_ENV)
+        self.assertEqual(p.returncode, 1)
+
+
+if __name__ == '__main__':
+    unittest.main()
