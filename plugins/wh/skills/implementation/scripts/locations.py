@@ -21,6 +21,8 @@ tracked path gets, after the line of that path, its first line there and the oth
     <file>:<line> · SYMBOL · <name> · <path>:<first line> · <k> other file(s): <paths>
     <file>:<line> · SYMBOL · <name> · ABSENT · <k> other file(s): <paths>
 
+An identifier that is the file name of that path gets no SYMBOL line.
+
 No line for a token with a space or one of `<>$*|`, one that starts with `[` or `:`, or one with no `/` that is not
 tracked. Last line `LOCATIONS: <n> checked, <p> problem(s)` (n = lines printed above it; problems: LINE, MISSING,
 `folder unknown`, ABSENT). Exit 0 with no problem, 1 with one, 2 with `LOCATIONS FAILED: <reason>` (bad call, a root
@@ -197,6 +199,8 @@ def check_file(repo, name):
             if path is None:
                 continue
             for symbol in symbols:
+                if symbol == os.path.basename(path):    # the name of the file itself, not a symbol in it
+                    continue
                 detail, absent = symbol_detail(repo, symbol, path)
                 out.append('%s:%d · SYMBOL · %s' % (name, n, detail))
                 problems += absent

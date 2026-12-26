@@ -196,6 +196,13 @@ class SymbolsTest(RepoCase):
         self.assertEqual(self.refs('`src/a.py` has `lane_head`\n`lane_head`\n`src/a.py`'),
                          (0, ['doc.md:2 · OK · src/a.py · 4 lines', 'doc.md:4 · OK · src/a.py · 4 lines']))
 
+    def test_name_of_the_file_itself_is_not_a_symbol(self):
+        self.write('src/run.sh', 'exec sh\n')
+        self.assertEqual(self.check('## Code references\n`run.sh` `exec` `src/run.sh`\n'),
+                         (0, ['doc.md:2 · OK · src/run.sh · 1 lines',
+                              'doc.md:2 · SYMBOL · exec · src/run.sh:1 · 0 other file(s):',
+                              'LOCATIONS: 2 checked, 0 problem(s)']))
+
     def test_more_than_eight_users(self):
         for i in range(10):
             self.write('use/%d.txt' % i, 'lane_head\n')
