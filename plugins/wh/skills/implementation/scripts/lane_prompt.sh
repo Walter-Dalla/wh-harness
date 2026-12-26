@@ -16,8 +16,10 @@
 # .impl/<slug>/known-red.md when the orchestrator wrote one (not empty): reds already at the base; else —. Both QA
 # prompts end with the same `Known red:` line.
 # --qa with a lane: fetches <remote>, writes `git diff <merge-base>...<remote>/impl/<slug>-<lane>` to
-# .impl/<slug>/qa/<lane>.diff and prints the code QA prompt. --qa code: the same over <remote>/impl/<slug> against
-# <main> (no lane file). --qa final: fetches and prints the final QA prompt (no diff). --retro no (QA prompts): the
+# .impl/<slug>/qa/<lane>.diff and prints the code QA prompt; its `Plan:` field is `Plan: <path>, Decisions at lines
+# <a>-<b>.` when PLAN.md exists and has a Decisions block (a line starting with `Decisions` or `## Decisions`, up to the
+# line before the next `## ` heading or table row, else the end of the file), so the QA reads only that.
+# --qa code: the same diff over <remote>/impl/<slug> against <main> (no lane file, `Plan:` with the path alone). --qa final: fetches and prints the final QA prompt (no diff). --retro no (QA prompts): the
 # `Retro:` field is `—` and the QA writes no retro (small task). --retest (QA prompts): `Output:` and `Retro:` are
 # qa/<lane>-retest.md and retros/qa-<lane>-retest.md, never an earlier run's files: when qa/<lane>-retest.md
 # exists, the suffix is -retest-2, then -retest-3…, the first whose qa/<lane>-retest-<n>.md does not exist.
@@ -126,9 +128,15 @@ if [ "$lane" = final ]; then
   exit 0
 fi
 
+plan=$impl/PLAN.md
 if [ "$lane" = code ]; then
   ref=$remote/impl/$slug; branch=impl/$slug; from=$main; lanelabel=all
 else
+  if [ -f "$impl/PLAN.md" ]; then
+    decisions=$(awk '!s && /^(## +)?Decisions([: ]|$)/ { s = NR; next } s && !e && (/^## / || /^\|/) { e = NR - 1 }
+      END { if (s) { if (!e) e = NR; print s "-" e } }' "$impl/PLAN.md")
+    [ -z "$decisions" ] || plan="$plan, Decisions at lines $decisions"
+  fi
   ref=$remote/impl/$slug-$lane; branch=impl/$slug-$lane; from=impl/$slug; lanelabel=$lanefile
 fi
 rev "$ref"; tip=$got
@@ -140,7 +148,7 @@ git -c core.quotepath=off diff --no-color --no-ext-diff --src-prefix=a/ --dst-pr
   || fail "git diff $base...$ref failed"
 
 echo "PLUGIN_ROOT=$plugin"
-echo "Mode: code. Task: $slug. Repo: $root. $profile Plan: $impl/PLAN.md. Lane: $lanelabel."
+echo "Mode: code. Task: $slug. Repo: $root. $profile Plan: $plan. Lane: $lanelabel."
 echo "Branch: $branch @ $tip. Diff base: $base. Remote: $remote. Diff: $diff."
 retrofile=$impl/retros/qa-$lane$run.md; [ "$retro" = yes ] || retrofile=—
 echo "Output: $impl/qa/$lane$run.md. Retro: $retrofile."

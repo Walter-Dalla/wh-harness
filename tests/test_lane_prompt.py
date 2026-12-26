@@ -112,6 +112,27 @@ class LanePromptTest(unittest.TestCase):
         self.assertEqual(re.findall(r'^diff --git .*$', text, re.M), ['diff --git a/src/a.txt b/src/a.txt'])
         self.assertIn('+lane', text)
 
+    def test_code_qa_plan_field_gives_the_decisions_range(self):
+        git(self.repo, 'push', '-q', 'origin', 'impl/demo')
+        mode = ('Mode: %s. Task: demo. Repo: %s. Profile: %s/.claude/profile/implementation.md and _common.md. '
+                'Plan: %s/PLAN.md%s.%s')
+        for plan, found in (
+                ('# Plan\n\nDecisions:\n' + '- d\n' * 7 + '| Wave | Lane |\n| W1 | f1 |\n', '3-10'),
+                ('# Plan\n' + 'x\n' * 5 + '## Decisions\n' + '- d\n' * 39 + '## Items\nx\n## Next\n', '7-46'),
+                ('# Plan\nDecisions: a\n', '2-2'),
+                ('# Plan\nRequest: the Decisions: no\n', None),
+                ('# Plan\n## Items\nx\n', None),
+                ('', None)):
+            with self.subTest(plan=plan):
+                self.write('.impl/demo/PLAN.md', plan)
+                field = ', Decisions at lines %s' % found if found else ''
+                self.assertEqual(self.prompt('f1', '--qa')[1], mode % (
+                    'code', self.root, self.root, self.impl, field, ' Lane: %s/f1.md.' % self.impl))
+                self.assertEqual(self.prompt('code', '--qa')[1], mode % (
+                    'code', self.root, self.root, self.impl, '', ' Lane: all.'))
+                self.assertEqual(self.prompt('final', '--qa')[1], mode % (
+                    'final', self.root, self.root, self.impl, '', ''))
+
     def test_code_qa_retest(self):
         out = self.prompt('f1', '--qa', '--retest', 'QA-f1-01, QA-f1-02')
         self.assertEqual(out[-2], 'Retest: QA-f1-01, QA-f1-02.')  # the last line is Known red
