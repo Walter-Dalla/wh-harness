@@ -10,7 +10,9 @@
 # `Profile:` is the copy in the integration worktree (.claude/worktrees/impl-<slug>) when it has one: the clone's
 # checkout stays on <main> and its profile goes stale as soon as a lane updates it.
 # Run at the repository root (any branch). Without --qa: the lane prompt (needs .impl/<slug>/<lane>.md and the
-# branch impl/<slug>; the port is the word after `port ` on the lane file's first line, else —). `Known red:` is
+# branch impl/<slug>; the port is the word after `port ` on the lane file's first line, else —; `Kind:` is simple or complex, from
+# the lane file's `Kind:` header line read by lane_kind of lane_scope_lib.sh, and complex when that line is missing or
+# not valid: a lane written by hand still dispatches, plan_lint.sh is the gate). `Known red:` is
 # .impl/<slug>/known-red.md when the orchestrator wrote one (not empty): reds already at the base; else —. Both QA
 # prompts end with the same `Known red:` line.
 # --qa with a lane: fetches <remote>, writes `git diff <merge-base>...<remote>/impl/<slug>-<lane>` to
@@ -75,17 +77,24 @@ lanefile=$impl/$lane.md
 rev() { got=$(git rev-parse --verify -q "$1^{commit}") || fail "ref $1 missing"; }
 known=—; [ -s "$impl/known-red.md" ] && known=$impl/known-red.md
 
+# lane_kind: the lane-header function shared with plan_lint.sh.
+# shellcheck source=lane_scope_lib.sh
+. "$(dirname "${BASH_SOURCE[0]}")/lane_scope_lib.sh"
+
 if [ "$qa" = 0 ]; then
   [ -f "$lanefile" ] || fail "lane file $lanefile missing"
   rev "impl/$slug"; tip=$got
   first=$(head -n 1 "$lanefile")
   port=—
   if [[ $first =~ (^|[[:space:]])port[[:space:]]+([^[:space:]]+) ]]; then port=${BASH_REMATCH[2]}; fi
+  kind=  # set by lane_kind
+  lane_kind "$lanefile"
   echo "PLUGIN_ROOT=$plugin"
   echo "Lane: $lane. File: $lanefile. Repo: $root. $profile"
   echo "Branch: impl/$slug-$lane. Base: impl/$slug @ $tip. Remote: $remote."
   echo "Commands: profile § Worktree commands before the 1st command; git = $gitbin -C <worktree> …, one command per call."
   echo "Port: $port. Board: $impl/BOARD.md."
+  echo "Kind: ${kind:-complex}."
   echo "Retro: $impl/retros/$lane.md. Checkpoint: $impl/progress/$lane.md."
   echo "Known red: $known."
   echo "Continuation: $continuation."

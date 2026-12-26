@@ -64,6 +64,7 @@ class LanePromptTest(unittest.TestCase):
             'Commands: profile § Worktree commands before the 1st command; git = %s -C <worktree> …, one command per call.'
             % self.git,
             'Port: 5101. Board: %s/BOARD.md.' % self.impl,
+            'Kind: complex.',
             'Retro: %s/retros/f1.md. Checkpoint: %s/progress/f1.md.' % (self.impl, self.impl),
             'Known red: —.',
             'Continuation: from scratch.',
@@ -71,17 +72,26 @@ class LanePromptTest(unittest.TestCase):
 
     def test_lane_prompt_known_red(self):
         self.write('.impl/demo/known-red.md', '')  # empty: nothing known
-        self.assertEqual(self.prompt('f1')[6], 'Known red: —.')
+        self.assertEqual(self.prompt('f1')[7], 'Known red: —.')
         self.write('.impl/demo/known-red.md', '- tests.test_x red at the base\n')
-        self.assertEqual(self.prompt('f1')[6], 'Known red: %s/known-red.md.' % self.impl)
+        self.assertEqual(self.prompt('f1')[7], 'Known red: %s/known-red.md.' % self.impl)
         os.remove(os.path.join(self.impl, 'known-red.md'))
-        self.assertEqual(self.prompt('f1')[6], 'Known red: —.')
+        self.assertEqual(self.prompt('f1')[7], 'Known red: —.')
+
+    def test_lane_prompt_kind(self):
+        self.assertEqual(self.prompt('f1')[5], 'Kind: complex.')  # the shared fixture has no Kind: line
+        for line, expected in (('Kind: simple · x', 'Kind: simple.'), ('Kind: mechanical · x', 'Kind: simple.'),
+                               ('Kind: complex · x', 'Kind: complex.'), ('Kind: structural · x', 'Kind: complex.'),
+                               ('Kind: Simple · x', 'Kind: complex.')):
+            with self.subTest(line=line):
+                self.write('.impl/demo/f1.md', LANE.replace('Pair: —.\n', 'Pair: —.\n%s\n' % line))
+                self.assertEqual(self.prompt('f1')[4:6], ['Port: 5101. Board: %s/BOARD.md.' % self.impl, expected])
 
     def test_lane_prompt_port_dash_and_continuation(self):
         self.write('.impl/demo/f1.md', ts.LANE)
         out = self.prompt('f1', '--continuation', 'checkpoint at progress/f1.md')
         self.assertEqual(out[4], 'Port: —. Board: %s/BOARD.md.' % self.impl)
-        self.assertEqual(out[7], 'Continuation: checkpoint at progress/f1.md.')
+        self.assertEqual(out[8], 'Continuation: checkpoint at progress/f1.md.')
 
     def test_code_qa_of_a_lane_writes_the_diff(self):
         out = self.prompt('f1', '--qa')
