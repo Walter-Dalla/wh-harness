@@ -155,5 +155,59 @@ class PathsTest(RepoCase):
         self.assertEqual(p.returncode, 1)
 
 
+class SymbolsTest(RepoCase):
+    def refs(self, line):
+        """(exit, lines but the last) of a pending-shaped file with this line under Code references."""
+        code, lines = self.check('## Code references\n%s\n' % line)
+        return code, lines[:-1]
+
+    def test_present_with_users(self):
+        self.write('src/b.sh', 'x\nlane_head\n')
+        self.write('docs/ação.md', 'lane_head\n')
+        self.write('docs/other.md', 'lane_header my_lane_head\n')  # not the same word
+        self.assertEqual(self.check('## Code references\n- `lane_head` `src/a.py:2` — role\n'),
+                         (0, ['doc.md:2 · OK · src/a.py:2 · 4 lines',
+                              'doc.md:2 · SYMBOL · lane_head · src/a.py:1 · 2 other file(s): docs/ação.md src/b.sh',
+                              'LOCATIONS: 2 checked, 0 problem(s)']))
+
+    def test_present_with_no_user(self):
+        self.write('app/[id]/page.tsx', '\n\nexport Page\n')
+        self.write('app/i/page.tsx', '\n')
+        self.assertEqual(self.refs('`Page` `app/[id]/page.tsx`'),
+                         (0, ['doc.md:2 · OK · app/[id]/page.tsx · 3 lines',
+                              'doc.md:2 · SYMBOL · Page · app/[id]/page.tsx:3 · 0 other file(s):']))
+
+    def test_absent(self):
+        self.write('src/b.sh', '# see plan_lint.sh\n')
+        self.assertEqual(self.check('## Code references\n`plan_lint.sh` `src/a.py`\n'),
+                         (1, ['doc.md:2 · OK · src/a.py · 4 lines',
+                              'doc.md:2 · SYMBOL · plan_lint.sh · ABSENT · 1 other file(s): src/b.sh',
+                              'LOCATIONS: 2 checked, 1 problem(s)']))
+
+    def test_two_symbols_before_one_path(self):
+        self.assertEqual(self.refs('`return` and `lane_head` in `src/a.py`, `one` in `README.md`, `loose`'),
+                         (0, ['doc.md:2 · OK · src/a.py · 4 lines',
+                              'doc.md:2 · SYMBOL · return · src/a.py:2 · 0 other file(s):',
+                              'doc.md:2 · SYMBOL · lane_head · src/a.py:1 · 0 other file(s):',
+                              'doc.md:2 · OK · README.md · 1 lines',
+                              'doc.md:2 · SYMBOL · one · README.md:1 · 0 other file(s):']))
+
+    def test_symbol_needs_a_path_after_it_on_the_line(self):
+        self.assertEqual(self.refs('`src/a.py` has `lane_head`\n`lane_head`\n`src/a.py`'),
+                         (0, ['doc.md:2 · OK · src/a.py · 4 lines', 'doc.md:4 · OK · src/a.py · 4 lines']))
+
+    def test_more_than_eight_users(self):
+        for i in range(10):
+            self.write('use/%d.txt' % i, 'lane_head\n')
+        self.assertEqual(self.refs('`lane_head` `src/a.py`')[1][1],
+                         'doc.md:2 · SYMBOL · lane_head · src/a.py:1 · 10 other file(s): '
+                         + ' '.join('use/%d.txt' % i for i in range(8)))
+
+    def test_identifier_under_locations_is_ignored(self):
+        code, lines = self.check('## Locations\n- `lane_head` `src/a.py`\n')
+        self.assertEqual(lines, ['doc.md:2 · OK · src/a.py · 4 lines', 'LOCATIONS: 1 checked, 0 problem(s)'])
+        self.assertEqual(self.check('`lane_head` `src/a.py`\n')[1][1:], ['LOCATIONS: 1 checked, 0 problem(s)'])
+
+
 if __name__ == '__main__':
     unittest.main()

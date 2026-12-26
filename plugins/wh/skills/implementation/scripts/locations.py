@@ -14,10 +14,17 @@ any other file is read whole. Lines inside a ``` fence are skipped; on a `## Loc
                                                         parent folder has no tracked file
     <file>:<line> · MISSING · <token> · not tracked     has a `/`, not tracked, no `(new` on the line
 
+Under `## Code references`, each backticked bare identifier (`lane_head`, `plan_lint.sh`) followed on the same line by a
+tracked path gets, after the line of that path, its first line there and the other tracked files with that word
+(`git grep -w -F`; at most 8 listed, the count is whole):
+
+    <file>:<line> · SYMBOL · <name> · <path>:<first line> · <k> other file(s): <paths>
+    <file>:<line> · SYMBOL · <name> · ABSENT · <k> other file(s): <paths>
+
 No line for a token with a space or one of `<>$*|`, one that starts with `[` or `:`, or one with no `/` that is not
 tracked. Last line `LOCATIONS: <n> checked, <p> problem(s)` (n = lines printed above it; problems: LINE, MISSING,
-`folder unknown`). Exit 0 with no problem, 1 with one, 2 with `LOCATIONS FAILED: <reason>` (bad call, a root that is
-not a git repository, an unreadable file). The exit never depends on a write succeeding (stdout closed or full).
+`folder unknown`, ABSENT). Exit 0 with no problem, 1 with one, 2 with `LOCATIONS FAILED: <reason>` (bad call, a root
+that is not a git repository, an unreadable file). The exit never depends on a write succeeding (stdout closed or full).
 Read-only.
 """
 import os
@@ -30,7 +37,8 @@ TICK = re.compile(r'`([^`]+)`')
 RANGE = re.compile(r'(.+?):([0-9]{1,18})(?:-([0-9]{1,18}))?', re.S)
 FENCE = re.compile(r'\s*(`{3,})([^`]*)$')
 HEADING = re.compile(r'##? ')
-SKIPPED = re.compile(r'[\[:]|.*[\s<>$*|]', re.S)
+IDENTIFIER = re.compile(r'[A-Za-z_][A-Za-z0-9_.]*')
+SKIPPED =re.compile(r'[\[:]|.*[\s<>$*|]', re.S)
 LOCATIONS, REFERENCES = '## Locations', '## Code references'
 
 
@@ -63,6 +71,7 @@ class Repo:
                 self.folders.add(folder)
                 folder = os.path.dirname(folder)
         self._counts = {}
+        self._users = {}
 
     def git(self, *args, ok=(0,)):
         try:
@@ -74,7 +83,7 @@ class Repo:
         return p.stdout.decode('utf-8', 'surrogateescape')
 
     def count(self, path):
-        """(newlines, last line) of a tracked file; None for a symlink, a non-regular or a deleted file, never opened."""
+        """(newlines, last line) of a tracked file; None when it is not opened: a symlink, not regular, deleted."""
         if path not in self._counts:
             full = os.path.join(self.root, path)
             try:
@@ -95,6 +104,19 @@ class Repo:
         """True when the parent folder of `path` (the root included) has a tracked file."""
         parent = os.path.dirname(path[:-1] if path.endswith('/') else path)
         return parent in self.folders or (not parent and not path.startswith('/') and bool(self.tracked))
+
+    def users(self, name):
+        """The tracked files where `name` appears as a word, in git order."""
+        if name not in self._users:
+            self._users[name] = self.git('grep', '--no-color', '-l', '-z', '-w', '-F', '-e', name,
+                                         ok=(0, 1)).split('\0')[:-1]
+        return self._users[name]
+
+    def first_line(self, name, path):
+        """Number of the first line of a tracked file where `name` appears as a word; None when it does not."""
+        out = self.git('--literal-pathspecs', 'grep', '--no-color', '--no-column', '-a', '-h', '-n', '-w', '-F',
+                       '-e', name, '--', path, ok=(0, 1))
+        return out.split(':', 1)[0] if out else None
 
 
 def read(path):
@@ -150,17 +172,35 @@ def check_token(repo, token, line):
     return 'MISSING', 'not tracked', True, None
 
 
+def symbol_detail(repo, symbol, path):
+    """(text after `SYMBOL · `, is absent) of an identifier cited before a tracked path."""
+    first = repo.first_line(symbol, path)
+    others = [user for user in repo.users(symbol) if user != path]
+    text = '%s · %s · %d other file(s):' % (symbol, 'ABSENT' if first is None else '%s:%s' % (path, first), len(others))
+    return ' '.join([text] + others[:8]), first is None
+
+
 def check_file(repo, name):
     """(output lines, number of problems) of one Markdown file."""
     out, problems = [], 0
-    for n, _, line in cited_lines(read(name).decode('utf-8', 'replace')):
+    for n, section, line in cited_lines(read(name).decode('utf-8', 'replace')):
+        symbols = []    # identifiers still waiting for the tracked path that follows them
         for token in TICK.findall(line):
             found = check_token(repo, token, line)
             if not found:
+                if section == REFERENCES and IDENTIFIER.fullmatch(token):
+                    symbols.append(token)
                 continue
-            state, detail, problem, _ = found
+            state, detail, problem, path = found
             out.append('%s:%d · %s · %s · %s' % (name, n, state, token, detail))
             problems += problem
+            if path is None:
+                continue
+            for symbol in symbols:
+                detail, absent = symbol_detail(repo, symbol, path)
+                out.append('%s:%d · SYMBOL · %s' % (name, n, detail))
+                problems += absent
+            symbols = []
     return out, problems
 
 
