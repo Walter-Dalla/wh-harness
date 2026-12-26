@@ -21,7 +21,7 @@ What belongs to the repository (build, test and check commands, disposable servi
 
 Subagent tools (RTK, CodeGraph, when installed): [`ENVIRONMENT.md`](ENVIRONMENT.md) § Tools.
 
-Plugin root: `${CLAUDE_PLUGIN_ROOT}`. Session id: `${CLAUDE_SESSION_ID}`. In the files of this skill you open with `Read` (`INTAKE.md`, `LANES.md`, `ENVIRONMENT.md`, `REPORT.md`, `TRIAGE.md`, `CONSULT.md`, `CLOSE.md`, `PLANNED.md`) the variable `CLAUDE_PLUGIN_ROOT` appears unresolved: replace it with that path.
+Plugin root: `${CLAUDE_PLUGIN_ROOT}`. Session id: `${CLAUDE_SESSION_ID}`. In the files of this skill you open with `Read` (`INTAKE.md`, `LANES.md`, `ENVIRONMENT.md`, `REPORT.md`, `TRIAGE.md`, `CONSULT.md`, `CLOSE.md`, `PLANNED.md`, `SCRIPTS.md`) the variable `CLAUDE_PLUGIN_ROOT` appears unresolved: replace it with that path.
 
 **Subagent files:** everything `impl-dev` and `impl-qa` write for you (QA output, retro, checkpoint, board) goes to an **absolute** path in `<root>/.impl/<slug>/…`, outside git: an agent worktree with no change is removed when the agent ends. You create those folders before dispatching (phase 1); how the agents write there: [`ENVIRONMENT.md`](ENVIRONMENT.md) § Files outside the worktree.
 
@@ -39,7 +39,7 @@ Autonomy: straight to the commit and the PR. You ask the owner only in phase 2 (
 - **PR:** `PR_MODE=github` = PR on GitHub in phase 6. `PR_MODE=none` (remote that is not GitHub, `gh` missing or not logged in) = **no-PR mode**, decided here: phase 6 delivers the branch on the remote and the merge command, and the report says so in its title.
 - **Agents' git:** `GIT` is the binary's absolute path; it goes on the `Commands:` line of every agent prompt (a bare `git` may be rewritten by a wrapper, and the worktree guard refuses it).
 - **Profile:** `PROFILE=missing`, or a section short in `.claude/profile/implementation.md` or `_common.md` = `Skill(wh:profile, "implementation defer")` and then `Read` both files (the injection at the top ran before they existed); `defer` = the skill does not ask, the `[inferred]` lines enter the `AskUserQuestion` of phase 2, and the profile is the first commit of `impl/<slug>` (`chore: /wh:implementation profile`), in `INTWT`, before any lane.
-- Ports, scripts, states, checkpoint and commands: [`ENVIRONMENT.md`](ENVIRONMENT.md).
+- Ports, states, checkpoint, commands and the agents' scripts: [`ENVIRONMENT.md`](ENVIRONMENT.md); your scripts and the enricher's: [`SCRIPTS.md`](SCRIPTS.md), read once, now.
 
 **Done when `impl_env.sh` printed `ENV OK` and the profile exists.**
 
