@@ -140,5 +140,60 @@ class FilesTest(LanesCase):
                 self.assertEqual((shell.returncode == 0, matches(path, [glob])), (expected, expected))
 
 
+class ChangesTest(LanesCase):
+    def users(self, changes, scope='Owns: `src/a.py`'):
+        """The OUTSIDE and DOC lines of a lane with this `Changes:` line."""
+        self.lane('one', '%s\n%s' % (scope, changes))
+        return [line for line in self.check() if line.startswith(('OUTSIDE', 'DOC'))]
+
+    def test_whole_output(self):
+        self.write('src/a.py', 'lane_head\n')
+        self.write('src/deep/b.py', 'lane_head globs\n')
+        self.write('docs/a.md', 'see `lane_head`\n')
+        self.write('docs/ação.md', 'globs\n')
+        self.lane('one', 'Owns: `src/a.py` `gone/*`\nChanges: `lane_head`, `globs`')
+        self.lane('two', 'Owns: `docs/`\nChanges: `globs`')
+        self.assertEqual(self.check(), [
+            'FILE: one · src/a.py · 1 lines', 'EMPTY: one · gone/*',
+            'DOC: one · lane_head · docs/a.md', 'OUTSIDE: one · lane_head · src/deep/b.py',
+            'DOC: one · globs · docs/ação.md', 'OUTSIDE: one · globs · src/deep/b.py',
+            'FILE: two · docs/a.md · 1 lines', 'FILE: two · docs/ação.md · 1 lines',
+            'OUTSIDE: two · globs · src/deep/b.py', 'OWNS CHECK: 3 file(s), 3 outside, 2 doc(s), 0 unknown'])
+
+    def test_user_inside_each_scope_label(self):
+        self.write('src/deep/b.py', 'lane_head\n')
+        outside = ['OUTSIDE: one · lane_head · src/deep/b.py']
+        for scope, expected in (('Owns: `src/a.py`. May touch: —. Union: —.', outside),
+                                ('Owns: `src/*`. May touch: —. Union: —.', []),
+                                ('Owns: `src/a.py`. May touch the minimum of: `src/deep/`. Union: —.', []),
+                                ('Owns: `src/a.py`. May touch: —. Union: `src/deep/b.py`.', []),
+                                ('Owns: `src/a.py`\nMay touch: `src/deep/b.py`', []),
+                                ('Owns: `src/a.py`\nUnion: `src/deep/b.py`', []),
+                                ('Owns: `src/a.py`\nContext: `src/deep/b.py`', outside)):
+            with self.subTest(scope=scope):
+                self.assertEqual(self.users('Changes: `lane_head`', scope), expected)
+
+    def test_changes_line_grants_no_scope(self):
+        self.write('src/deep/b.py', 'src/deep/b.py\n')
+        self.assertEqual(self.users('Changes: `src/deep/b.py`'), ['OUTSIDE: one · src/deep/b.py · src/deep/b.py'])
+
+    def test_token_is_never_an_option_nor_a_pattern(self):
+        self.write('src/deep/b.py', 'run --classify now\n')
+        self.write('src/deep/c.py', 'a.b( 1)\n')
+        self.write('src/deep/d.py', 'axb( 1)\n')
+        self.assertEqual(self.users('Changes: `--classify` `a.b(`'),
+                         ['OUTSIDE: one · --classify · src/deep/b.py', 'OUTSIDE: one · a.b( · src/deep/c.py'])
+
+    def test_no_name_changed(self):
+        self.write('src/deep/b.py', 'lane_head item_text —\n')
+        for changes in ('Changes: —', '', 'Pair: `lane_head`'):
+            with self.subTest(changes=changes):
+                self.assertEqual(self.users(changes), [])
+
+    def test_whole_word_only(self):
+        self.write('src/deep/b.py', 'lane_header my_lane_head\n')
+        self.assertEqual(self.users('Changes: `lane_head`'), [])
+
+
 if __name__ == '__main__':
     unittest.main()

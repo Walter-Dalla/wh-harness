@@ -13,6 +13,13 @@ by name, per lane the files in path order, then the other tokens of `Owns:` in t
     UNKNOWN: <lane> · <token>            the same, in a folder with no tracked file
     EMPTY: <lane> · <token>              a glob that matches no tracked file
 
+Then, for each name in backticks on a header line that starts with `Changes:` (what the lane renames, moves, removes or
+changes the meaning of), each tracked file with that word (`git grep -w -F`) that `Owns:`, `May touch` and `Union:` do
+not cover, by name in the order of the line, then by path:
+
+    OUTSIDE: <lane> · <name> · <path>    a user the lane may not touch
+    DOC: <lane> · <name> · <path>        the same, a `.md` file
+
 Last line `OWNS CHECK: <f> file(s), <o> outside, <d> doc(s), <u> unknown` (over all lanes); exit 0 whenever it ran.
 `OWNS_CHECK FAILED: <reason>`, exit 2: bad call, <root>/.impl/<slug>/ missing, not a git repository, an unknown lane, a
 lane with no path in backticks on its `Owns:` line. The exit never depends on a write succeeding (stdout closed or
@@ -49,7 +56,7 @@ def ticks(texts):
 
 
 class Lane:
-    """The scope tokens of a lane file's header (the lines before the first `## `)."""
+    """The scope tokens and changed names of a lane file's header (the lines before the first `## `)."""
 
     def __init__(self, name, lines):
         self.name = name
@@ -62,6 +69,7 @@ class Lane:
         self.owns = ticks(re.split(r'May touch|Union:', line)[0] for line in scope if line.startswith('Owns:'))
         self.may = ticks(line.split('May touch')[-1].split('Union:')[0] for line in scope if 'May touch' in line)
         self.union = ticks(line.split('Union:')[-1] for line in scope if 'Union:' in line)
+        self.changes = ticks(line for line in header if line.startswith('Changes:'))    # grants no scope
 
 
 def read_lanes(folder, wanted):
@@ -99,6 +107,13 @@ def file_lines(repo, lane):
     return out
 
 
+def user_lines(repo, lane):
+    """The OUTSIDE and DOC lines of a lane: users of the names it changes that its scope does not cover."""
+    scope = lane.owns + lane.may + lane.union
+    return ['%s: %s · %s · %s' % ('DOC' if path.endswith('.md') else 'OUTSIDE', lane.name, name, path)
+            for name in lane.changes for path in repo.users(name) if not matches(path, scope)]
+
+
 def main(argv):
     try:
         if len(argv) < 3 or not argv[1] or not argv[2]:
@@ -109,7 +124,7 @@ def main(argv):
         repo = Repo(argv[1])
         out = []
         for lane in read_lanes(folder, argv[3:]):
-            out += file_lines(repo, lane)
+            out += file_lines(repo, lane) + user_lines(repo, lane)
     except Failed as exc:
         say(['OWNS_CHECK FAILED: %s' % exc])
         return 2
