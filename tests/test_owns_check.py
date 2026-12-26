@@ -88,6 +88,11 @@ class FilesTest(LanesCase):
         self.assertEqual(self.check(), ['FILE: one · src/a.py · 2 lines', 'FILE: one · src/deep/b.py · 1 lines',
                                         'EMPTY: one · gone/', 'OWNS CHECK: 2 file(s), 0 outside, 0 doc(s), 0 unknown'])
 
+    def test_folder_without_its_final_slash_owns_nothing(self):
+        self.lane('one', 'Owns: `src/deep` `src`')
+        self.assertEqual(self.check(), ['EMPTY: one · src/deep', 'EMPTY: one · src',
+                                        'OWNS CHECK: 0 file(s), 0 outside, 0 doc(s), 0 unknown'])
+
     def test_three_labels_on_one_line(self):
         self.lane('one', 'Owns: `src/a.py`. May touch the minimum of: `src/deep/b.py`. Union: `docs/a.md`.')
         self.assertEqual(self.check(), ['FILE: one · src/a.py · 2 lines',

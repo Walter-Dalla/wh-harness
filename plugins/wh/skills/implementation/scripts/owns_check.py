@@ -11,7 +11,7 @@ by name, per lane the files in path order, then the other tokens of `Owns:` in t
     FILE: <lane> · <path> · <k> lines    a tracked file it owns (`— lines`: a symlink or non-regular file, never opened)
     NEW: <lane> · <token>                not tracked, no glob character, in a folder that has a tracked file
     UNKNOWN: <lane> · <token>            the same, in a folder with no tracked file
-    EMPTY: <lane> · <token>              a glob that matches no tracked file
+    EMPTY: <lane> · <token>              a glob that matches no tracked file, or a folder written without its final `/`
 
 Then, for each name in backticks on a header line that starts with `Changes:` (what the lane renames, moves, removes or
 changes the meaning of), each tracked file with that word (`git grep -w -F`) that `Owns:`, `May touch` and `Union:` do
@@ -99,7 +99,7 @@ def file_lines(repo, lane):
     for token in lane.owns:
         if any(matches(path, [token]) for path in repo.tracked):
             continue
-        if GLOB.search(token) or token.endswith('/'):
+        if GLOB.search(token) or token.endswith('/') or token in repo.folders:  # a folder needs its final slash
             kind = 'EMPTY'
         else:
             kind = 'NEW' if repo.folder_known(token) else 'UNKNOWN'
