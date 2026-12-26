@@ -203,6 +203,21 @@ class SymbolsTest(RepoCase):
                               'doc.md:2 · SYMBOL · exec · src/run.sh:1 · 0 other file(s):',
                               'LOCATIONS: 2 checked, 0 problem(s)']))
 
+    def test_dotted_name_falls_back_to_its_last_segment(self):
+        self.write('src/check.py', 'class Check:\n    def git(self):\n        return self.out\n')
+        self.write('src/b.sh', 'git status\n')
+        self.write('src/plan_lint.sh', 'x\n')
+        self.write('docs/a.md', 'Check.gone, run.sh, a sh script\n')
+        self.assertEqual(self.refs('`Check.git` `self.out` `Check.gone` `Check.` `src/check.py`, '
+                                   '`plan_lint.sh` `docs/a.md`'),
+                         (1, ['doc.md:2 · OK · src/check.py · 3 lines',
+                              'doc.md:2 · SYMBOL · Check.git · src/check.py:2 · 1 other file(s): src/b.sh',
+                              'doc.md:2 · SYMBOL · self.out · src/check.py:3 · 0 other file(s):',
+                              'doc.md:2 · SYMBOL · Check.gone · ABSENT · 1 other file(s): docs/a.md',
+                              'doc.md:2 · SYMBOL · Check. · ABSENT · 0 other file(s):',
+                              'doc.md:2 · OK · docs/a.md · 1 lines',
+                              'doc.md:2 · SYMBOL · plan_lint.sh · ABSENT · 0 other file(s):']))
+
     def test_more_than_eight_users(self):
         for i in range(10):
             self.write('use/%d.txt' % i, 'lane_head\n')

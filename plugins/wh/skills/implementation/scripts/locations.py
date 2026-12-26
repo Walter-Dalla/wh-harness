@@ -21,7 +21,8 @@ tracked path gets, after the line of that path, its first line there and the oth
     <file>:<line> · SYMBOL · <name> · <path>:<first line> · <k> other file(s): <paths>
     <file>:<line> · SYMBOL · <name> · ABSENT · <k> other file(s): <paths>
 
-An identifier that is the file name of that path gets no SYMBOL line.
+An identifier that is the file name of that path gets no SYMBOL line. A dotted name (`Check.git`) the file does not hold
+whole is looked up by its last segment (`git`), line and users included, unless it is the name of a tracked file.
 
 No line for a token with a space or one of `<>$*|`, one that starts with `[` or `:`, or one with no `/` that is not
 tracked. Last line `LOCATIONS: <n> checked, <p> problem(s)` (n = lines printed above it; problems: LINE, MISSING,
@@ -61,11 +62,13 @@ def say(lines):
 
 
 class Repo:
-    """What git tracks under a root: `tracked` (paths, git order), `folders` (every folder with a tracked file)."""
+    """What git tracks under a root: `tracked` (paths, git order), `names` (their file names), `folders` (every folder
+    with a tracked file)."""
 
     def __init__(self, root):
         self.root = root
         self.tracked = dict.fromkeys(self.git('ls-files', '-z').split('\0')[:-1])
+        self.names = {os.path.basename(path) for path in self.tracked}
         self.folders = set()
         for path in self.tracked:
             folder = os.path.dirname(path)
@@ -176,8 +179,12 @@ def check_token(repo, token, line):
 
 def symbol_detail(repo, symbol, path):
     """(text after `SYMBOL · `, is absent) of an identifier cited before a tracked path."""
-    first = repo.first_line(symbol, path)
-    others = [user for user in repo.users(symbol) if user != path]
+    word, first = symbol, repo.first_line(symbol, path)
+    segment = symbol.rsplit('.', 1)[-1]
+    if first is None and segment not in ('', symbol) and symbol not in repo.names:  # `Class.method`, not `plan_lint.sh`
+        first = repo.first_line(segment, path)
+        word = symbol if first is None else segment
+    others = [user for user in repo.users(word) if user != path]
     text = '%s · %s · %d other file(s):' % (symbol, 'ABSENT' if first is None else '%s:%s' % (path, first), len(others))
     return ' '.join([text] + others[:8]), first is None
 
