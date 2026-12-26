@@ -22,7 +22,8 @@ tracked path gets, after the line of that path, its first line there and the oth
     <file>:<line> · SYMBOL · <name> · ABSENT · <k> other file(s): <paths>
 
 An identifier that is the file name of that path gets no SYMBOL line. A dotted name (`Check.git`) the file does not hold
-whole is looked up by its last segment (`git`), line and users included, unless it is the name of a tracked file.
+whole is looked up by its last segment (`git`), line and users included; when that segment is also the extension of a tracked file (`Check.json`, `new.sh`),
+only if the file holds the part before it (`Check`) too.
 
 No line for a token with a space or one of `<>$*|`, one that starts with `[` or `:`, or one with no `/` that is not
 tracked. Last line `LOCATIONS: <n> checked, <p> problem(s)` (n = lines printed above it; problems: LINE, MISSING,
@@ -186,7 +187,8 @@ def symbol_detail(repo, symbol, path):
     """(text after `SYMBOL · `, is absent) of an identifier cited before a tracked path."""
     word, first = symbol, repo.first_line(symbol, path)
     segment = symbol.rsplit('.', 1)[-1]
-    if first is None and segment not in ('', symbol) and segment not in repo.extensions:  # `Class.method`, not `new.sh`
+    named = segment not in repo.extensions or repo.first_line(symbol[:-len(segment) - 1], path) is not None
+    if first is None and segment not in ('', symbol) and named:  # `Class.method`, not `new.sh`
         first = repo.first_line(segment, path)
         word = symbol if first is None else segment
     others = [user for user in repo.users(word) if user != path]
