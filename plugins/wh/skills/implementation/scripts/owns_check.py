@@ -31,8 +31,9 @@ import re
 import sys
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-from locations import Failed, Repo, TICK, read, say  # noqa: E402
+from locations import Failed, Repo, read, say  # noqa: E402
 
+TICK = re.compile(r'`([^`]+)`')      # as `globs` of lane_scope_lib.sh pairs them
 WAVE = re.compile(r' · wave W[0-9]+')
 SCOPE = ('Owns:', 'May touch', 'Union:')
 GLOB = re.compile(r'[*?\[]')

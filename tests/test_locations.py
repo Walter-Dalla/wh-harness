@@ -100,6 +100,13 @@ class PathsTest(RepoCase):
             with self.subTest(token=token):
                 self.one('`%s`' % token, 0, None)
 
+    def test_unpaired_run_of_backticks_hides_no_path(self):
+        self.one('a ``` fence, see `gone/x.py`', 1, 'MISSING · gone/x.py · not tracked')
+        self.one('a `` run, see `src/a.py`', 0, 'OK · src/a.py · 4 lines')
+        self.one('``src/a.py``', 0, 'OK · src/a.py · 4 lines')
+        self.one('`` `src/a.py` ``', 0, 'OK · src/a.py · 4 lines')
+        self.one('`` ` `` and `src/a.py`', 0, 'OK · src/a.py · 4 lines')
+
     def test_pending_file_reads_two_sections(self):
         code, lines = self.check(
             '# P-001\n\n`gone/0.py`\n\n## Locations\n- `src/a.py:2` (§ X) — unlike `gone/1.py`, (new)\n'

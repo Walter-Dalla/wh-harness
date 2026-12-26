@@ -36,7 +36,7 @@ import stat
 import subprocess
 import sys
 
-TICK = re.compile(r'`([^`]+)`')
+SPAN = re.compile(r'(?<!`)(`+)(?!`)(.+?)(?<!`)\1(?!`)')  # closed by a run of as many backticks
 RANGE = re.compile(r'(.+?):([0-9]{1,18})(?:-([0-9]{1,18}))?', re.S)
 FENCE = re.compile(r'\s*(`{3,})([^`]*)$')
 HEADING = re.compile(r'##? ')
@@ -155,6 +155,11 @@ def cited_lines(text):
     return out
 
 
+def tokens(line):
+    """The backticked tokens of a line; a run of backticks with no equal run after it opens nothing."""
+    return [text.strip('` ') if len(run) > 1 else text for run, text in SPAN.findall(line)]
+
+
 def check_token(repo, token, line):
     """(state, detail, is a problem, tracked path or None) of a backticked token; None when it is not a path."""
     if SKIPPED.match(token):
@@ -194,7 +199,7 @@ def check_file(repo, name):
     out, problems = [], 0
     for n, section, line in cited_lines(read(name).decode('utf-8', 'replace')):
         symbols = []    # identifiers still waiting for the tracked path that follows them
-        for token in TICK.findall(line):
+        for token in tokens(line):
             found = check_token(repo, token, line)
             if not found:
                 if section == REFERENCES and IDENTIFIER.fullmatch(token):
