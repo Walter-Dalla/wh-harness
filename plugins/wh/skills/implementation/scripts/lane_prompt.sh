@@ -17,8 +17,9 @@
 # prompts end with the same `Known red:` line.
 # --qa with a lane: fetches <remote>, writes `git diff <merge-base>...<remote>/impl/<slug>-<lane>` to
 # .impl/<slug>/qa/<lane>.diff and prints the code QA prompt; its `Plan:` field is `Plan: <path>, Decisions at lines
-# <a>-<b>.` when PLAN.md exists and has a Decisions block (a line starting with `Decisions` or `## Decisions`, up to the
-# line before the next `## ` heading or table row, else the end of the file), so the QA reads only that.
+# <a>-<b>.` when PLAN.md exists and has a Decisions block (up to the line before the next `## ` heading, else the end of
+# the file; a block that starts with a `Decisions:` line and not with a `## Decisions` heading also ends before the
+# first table row), so the QA reads only that.
 # --qa code: the same diff over <remote>/impl/<slug> against <main> (no lane file, `Plan:` with the path alone). --qa final: fetches and prints the final QA prompt (no diff). --retro no (QA prompts): the
 # `Retro:` field is `—` and the QA writes no retro (small task). --retest (QA prompts): `Output:` and `Retro:` are
 # qa/<lane>-retest.md and retros/qa-<lane>-retest.md, never an earlier run's files: when qa/<lane>-retest.md
@@ -133,7 +134,8 @@ if [ "$lane" = code ]; then
   ref=$remote/impl/$slug; branch=impl/$slug; from=$main; lanelabel=all
 else
   if [ -f "$impl/PLAN.md" ]; then
-    decisions=$(awk '!s && /^(## +)?Decisions([: ]|$)/ { s = NR; next } s && !e && (/^## / || /^\|/) { e = NR - 1 }
+    decisions=$(awk '!s && /^(## +)?Decisions([: ]|$)/ { s = NR; heading = ($0 ~ /^##/); next }
+      s && !e && (/^## / || (!heading && /^\|/)) { e = NR - 1 }
       END { if (s) { if (!e) e = NR; print s "-" e } }' "$impl/PLAN.md")
     [ -z "$decisions" ] || plan="$plan, Decisions at lines $decisions"
   fi

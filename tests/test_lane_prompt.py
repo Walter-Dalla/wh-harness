@@ -120,6 +120,9 @@ class LanePromptTest(unittest.TestCase):
         for plan, found in (
                 ('# Plan\n\nDecisions:\n' + '- d\n' * 7 + '| Wave | Lane |\n| W1 | f1 |\n', '3-10'),
                 ('# Plan\n' + 'x\n' * 5 + '## Decisions\n' + '- d\n' * 39 + '## Items\nx\n## Next\n', '7-46'),
+                ('# Plan\n## Decisions\n\n| # | Decision |\n|---|---|\n| 1 | d |\n\n## Items\n| Wave |\n', '2-7'),
+                ('# Plan\n## Decisions\n| # | Decision |\n|---|---|\n| 1 | d |\n', '2-5'),
+                ('# Plan\nDecisions:\n- d\n## Items\n| Wave |\n', '2-3'),
                 ('# Plan\nDecisions: a\n', '2-2'),
                 ('# Plan\nRequest: the Decisions: no\n', None),
                 ('# Plan\n## Items\nx\n', None),
