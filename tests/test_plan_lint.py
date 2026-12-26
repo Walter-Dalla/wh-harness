@@ -10,11 +10,14 @@ import tests.test_scripts as ts
 from tests.test_scripts import git, run
 
 PLAN_LINT = os.path.join(ts.SCRIPTS, 'plan_lint.sh')
+LIB = os.path.join(ts.SCRIPTS, 'lane_scope_lib.sh')
+KIND = 'Kind: simple · fixture.\n'
 
 LANE = """# %s · demo · wave W%d · port — · 1 items · 1 files
 Context: x.
 Owns: %s. May touch the minimum of: %s. Union: %s.
 Pair: —.
+Kind: simple · fixture.
 ## demo-1 · item · internal
 Item text that cites `src/a.c` without counting.
 """
@@ -148,9 +151,9 @@ class PlanLintTest(unittest.TestCase):
         self.assertEqual(lines[:10], ['OVERLAP: W1 · a · b · src/f%02d.c' % i for i in range(10)])
         self.assertEqual(lines[10:], ['OVERLAP: W1 · a · b · … 1 more', 'PLAN LINT FAILED: 11 overlap(s)'])
 
-    def big_lane(self, owns, items, exception=''):
-        text = '# big · demo · wave W1 · port — · %d items\nContext: x.\n%sOwns: %s. Union: —.\n' % (
-            items, exception, owns)
+    def big_lane(self, owns, items, exception='', kind=KIND):
+        text = '# big · demo · wave W1 · port — · %d items\nContext: x.\n%sOwns: %s. Union: —.\n%s' % (
+            items, exception, owns, kind)
         text += ''.join('## demo-%d · item · internal\nText.\n' % i for i in range(1, items + 1))
         text += '```\n## demo-99 · fenced, not an item\n```\n## demo-notes\n'
         self.write('.impl/demo/big.md', text)
@@ -201,6 +204,81 @@ class PlanLintTest(unittest.TestCase):
             p = subprocess.run(['bash', PLAN_LINT, self.repo, 'demo'], cwd=self.repo, env=ts.GIT_ENV,
                                stdout=full, stderr=subprocess.DEVNULL)
         self.assertEqual(p.returncode, 1)
+
+
+class KindTest(unittest.TestCase):
+    setUp_repo = PlanLintTest.setUp_repo
+    setUp = PlanLintTest.setUp
+    tearDown = PlanLintTest.tearDown
+    write = PlanLintTest.write
+    commit_all = PlanLintTest.commit_all
+    track = PlanLintTest.track
+    lint = PlanLintTest.lint
+    big_lane = PlanLintTest.big_lane
+
+    def lane(self, name, owns, kind, wave=1, below=''):
+        text = LANE % (name, wave, owns, '—', '—')
+        self.assertIn(KIND, text)
+        self.write('.impl/demo/%s.md' % name, text.replace(KIND, kind) + below)
+
+    def assert_lint(self, code, *lines):
+        self.assertEqual(self.lint(), (code, ''.join(line + '\n' for line in lines)))
+
+    def test_valid_kinds_pass(self):
+        for kind in ('Kind: simple · copies the neighbor', 'Kind: complex · contract', 'Kind: mechanical · x',
+                     'Kind: structural · x', 'Kind:simple - x', 'Kind: complex: x', 'Kind: simple — x'):
+            with self.subTest(kind=kind):
+                self.lane('a', '`src/a.c`', kind + '\n')
+                self.assert_lint(0, 'PLAN LINT OK: 1 lane(s) in 1 wave(s)')
+
+    def test_bad_kinds_fail(self):
+        for kind, why in (('Kind: simpler · x\n', 'not simple or complex'),
+                          ('Kind: Simple · x\n', 'not simple or complex'),
+                          ('Kind: simple_x · x\n', 'not simple or complex'),
+                          ('Kind:\n', 'not simple or complex'),
+                          ('Kind: big · x\nKind: simple · the first line counts\n', 'not simple or complex'),
+                          ('kind: simple · x\n', 'no Kind: line'),
+                          ('', 'no Kind: line'),
+                          ('Kind: simple\n', 'no reason'),
+                          ('Kind: mechanical\n', 'no reason'),
+                          ('Kind: structural · — - : \n', 'no reason')):
+            with self.subTest(kind=kind):
+                self.lane('a', '`src/a.c`', kind)
+                self.assert_lint(1, 'KIND: W1 · a · ' + why,
+                                 'PLAN LINT FAILED: 0 overlap(s), 1 lane(s) without a valid Kind')
+
+    def test_a_kind_line_below_an_item_heading_does_not_count(self):
+        self.lane('a', '`src/a.c`', '', below='Kind: simple · x\n')
+        self.assert_lint(1, 'KIND: W1 · a · no Kind: line',
+                         'PLAN LINT FAILED: 0 overlap(s), 1 lane(s) without a valid Kind')
+
+    def test_overlap_ceiling_and_kind_in_order_inside_each_wave(self):
+        self.track('src/a.c')
+        self.big_lane('`src/a.c`', 7, kind='Kind: hard · x\n')
+        self.lane('other', '`src/*`', '')
+        self.lane('fine', '`lib/x.c`', KIND)
+        self.lane('later', '`src/a.c`', 'Kind: complex\n', wave=2)
+        self.assert_lint(1, 'OVERLAP: W1 · big · other · src/a.c',
+                         'CEILING: W1 · big · 7 items, 1 files',
+                         'KIND: W1 · big · not simple or complex',
+                         'KIND: W1 · other · no Kind: line',
+                         'KIND: W2 · later · no reason',
+                         'PLAN LINT FAILED: 1 overlap(s), 1 lane(s) above the ceiling, 3 lane(s) without a valid Kind')
+
+    def test_lane_kind_variables(self):
+        """What the lint does not print: the kind the older words read as and the text of the reason."""
+        for line, expected in (('Kind: simple · copies the neighbor', 'simple|copies the neighbor|ok'),
+                               ('Kind: mechanical', 'simple||ok'),
+                               ('Kind: structural · x', 'complex|x|ok'),
+                               ('Kind: complex — a: b - c', 'complex|a: b - c|ok'),
+                               ('Kind: simpler · x', '||bad'),
+                               ('kind: simple · x', '||none')):
+            with self.subTest(line=line):
+                self.lane('a', '`src/a.c`', line + '\n')
+                p = subprocess.run(['bash', '-uc', '. "$1"; lane_kind "$2"; echo "$kind|$kind_reason|$kind_raw"', 'bash',
+                                    LIB, os.path.join(self.repo, '.impl', 'demo', 'a.md')],
+                                   env=ts.GIT_ENV, capture_output=True, text=True)
+                self.assertEqual((p.stdout, p.stderr), (expected + '\n', ''))
 
 
 if __name__ == '__main__':
