@@ -62,13 +62,13 @@ def say(lines):
 
 
 class Repo:
-    """What git tracks under a root: `tracked` (paths, git order), `names` (their file names), `folders` (every folder
+    """What git tracks under a root: `tracked` (paths, git order), `extensions` (theirs, no dot), `folders` (every folder
     with a tracked file)."""
 
     def __init__(self, root):
         self.root = root
         self.tracked = dict.fromkeys(self.git('ls-files', '-z').split('\0')[:-1])
-        self.names = {os.path.basename(path) for path in self.tracked}
+        self.extensions = {os.path.splitext(path)[1][1:] for path in self.tracked}
         self.folders = set()
         for path in self.tracked:
             folder = os.path.dirname(path)
@@ -186,7 +186,7 @@ def symbol_detail(repo, symbol, path):
     """(text after `SYMBOL · `, is absent) of an identifier cited before a tracked path."""
     word, first = symbol, repo.first_line(symbol, path)
     segment = symbol.rsplit('.', 1)[-1]
-    if first is None and segment not in ('', symbol) and symbol not in repo.names:  # `Class.method`, not `plan_lint.sh`
+    if first is None and segment not in ('', symbol) and segment not in repo.extensions:  # `Class.method`, not `new.sh`
         first = repo.first_line(segment, path)
         word = symbol if first is None else segment
     others = [user for user in repo.users(word) if user != path]
