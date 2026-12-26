@@ -19,6 +19,7 @@ A change to a reader of the secrets guard adds its commands, with the expected v
 ## Checks
 `for f in plugins/wh/skills/*/scripts/*.sh; do bash -n "$f"; done` (per item touching a `.sh`) [ci: ci.yml]
 `shellcheck -S warning plugins/wh/skills/*/scripts/*.sh` (per item touching a `.sh`, and final QA) [ci: ci.yml]
+A variable set by a sourced library is initialized before the call: shellcheck does not follow the source (SC2154) [retro: kind]
 `python3 -m json.tool plugins/wh/.claude-plugin/plugin.json > /dev/null` (per item touching a manifest) [ci: ci.yml]
 `claude plugin validate ./plugins/wh --strict` (final QA) [ci: ci.yml]
 `! grep -rnIE --exclude-dir=__pycache__ '/home/[a-z]+|C:\\Users' plugins examples tests docs site` (per item touching a test or a doc, over the whole tree, and final QA: no personal paths) [ci: ci.yml]
