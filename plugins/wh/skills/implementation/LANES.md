@@ -26,7 +26,7 @@ Context: <the enriched request and the decisions that touch this lane>.
 Owns: `<path or glob>` `<…>` (symbols apart). May touch the minimum of: `<path of another lane>` (or "—"). Union: `<glob>` `<…>` (or "—").
 Pair: <lane that consumes or supplies a contract, or "—">.
 Kind: simple|complex · <reason>
-Changes: `<symbol, field or route the lane renames, moves, removes or changes the signature or meaning of>` … (or "—"; `owns_check.py` lists who else names each one; grants no scope)
+Changes: `<symbol, field or route the lane renames, moves, removes or changes the signature or meaning of>` … (or "—"; `owns_check.py` lists who else names each one, searching by whole word: write each name bare, with no class or module prefix, parentheses or trailing punctuation, `run` and not `Check.run` nor `run(`, because callers write `x.run`; grants no scope)
 Exception: <why the lane is above the ceiling; omit otherwise>
 ## <id> · <title> · internal|contract
 <what to change, symbols and file:line from the enrichment, rule that applies>. Acceptance: `<command>`.
