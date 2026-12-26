@@ -64,6 +64,7 @@ class LanePromptTest(unittest.TestCase):
             'Commands: profile § Worktree commands before the 1st command; git = %s -C <worktree> …, one command per call.'
             % self.git,
             'Port: 5101. Board: %s/BOARD.md.' % self.impl,
+            'Kind: complex.',
             'Retro: %s/retros/f1.md. Checkpoint: %s/progress/f1.md.' % (self.impl, self.impl),
             'Known red: —.',
             'Continuation: from scratch.',
@@ -71,17 +72,27 @@ class LanePromptTest(unittest.TestCase):
 
     def test_lane_prompt_known_red(self):
         self.write('.impl/demo/known-red.md', '')  # empty: nothing known
-        self.assertEqual(self.prompt('f1')[6], 'Known red: —.')
+        self.assertEqual(self.prompt('f1')[7], 'Known red: —.')
         self.write('.impl/demo/known-red.md', '- tests.test_x red at the base\n')
-        self.assertEqual(self.prompt('f1')[6], 'Known red: %s/known-red.md.' % self.impl)
+        self.assertEqual(self.prompt('f1')[7], 'Known red: %s/known-red.md.' % self.impl)
         os.remove(os.path.join(self.impl, 'known-red.md'))
-        self.assertEqual(self.prompt('f1')[6], 'Known red: —.')
+        self.assertEqual(self.prompt('f1')[7], 'Known red: —.')
+
+    def test_lane_prompt_kind(self):
+        self.assertEqual(self.prompt('f1')[5], 'Kind: complex.')  # the shared fixture has no Kind: line
+        for line, expected in (('Kind: simple · x', 'Kind: simple.'), ('Kind: mechanical · x', 'Kind: simple.'),
+                               ('Kind: complex · x', 'Kind: complex.'), ('Kind: structural · x', 'Kind: complex.'),
+                               ('Kind: Simple · x', 'Kind: complex.'),
+                               ('Kind: simple|complex · <reason>', 'Kind: complex.')):
+            with self.subTest(line=line):
+                self.write('.impl/demo/f1.md', LANE.replace('Pair: —.\n', 'Pair: —.\n%s\n' % line))
+                self.assertEqual(self.prompt('f1')[4:6], ['Port: 5101. Board: %s/BOARD.md.' % self.impl, expected])
 
     def test_lane_prompt_port_dash_and_continuation(self):
         self.write('.impl/demo/f1.md', ts.LANE)
         out = self.prompt('f1', '--continuation', 'checkpoint at progress/f1.md')
         self.assertEqual(out[4], 'Port: —. Board: %s/BOARD.md.' % self.impl)
-        self.assertEqual(out[7], 'Continuation: checkpoint at progress/f1.md.')
+        self.assertEqual(out[8], 'Continuation: checkpoint at progress/f1.md.')
 
     def test_code_qa_of_a_lane_writes_the_diff(self):
         out = self.prompt('f1', '--qa')
@@ -101,6 +112,30 @@ class LanePromptTest(unittest.TestCase):
             text = fh.read()
         self.assertEqual(re.findall(r'^diff --git .*$', text, re.M), ['diff --git a/src/a.txt b/src/a.txt'])
         self.assertIn('+lane', text)
+
+    def test_code_qa_plan_field_gives_the_decisions_range(self):
+        git(self.repo, 'push', '-q', 'origin', 'impl/demo')
+        mode = ('Mode: %s. Task: demo. Repo: %s. Profile: %s/.claude/profile/implementation.md and _common.md. '
+                'Plan: %s/PLAN.md%s.%s')
+        for plan, found in (
+                ('# Plan\n\nDecisions:\n' + '- d\n' * 7 + '| Wave | Lane |\n| W1 | f1 |\n', '3-10'),
+                ('# Plan\n' + 'x\n' * 5 + '## Decisions\n' + '- d\n' * 39 + '## Items\nx\n## Next\n', '7-46'),
+                ('# Plan\n## Decisions\n\n| # | Decision |\n|---|---|\n| 1 | d |\n\n## Items\n| Wave |\n', '2-7'),
+                ('# Plan\n## Decisions\n| # | Decision |\n|---|---|\n| 1 | d |\n', '2-5'),
+                ('# Plan\nDecisions:\n- d\n## Items\n| Wave |\n', '2-3'),
+                ('# Plan\nDecisions: a\n', '2-2'),
+                ('# Plan\nRequest: the Decisions: no\n', None),
+                ('# Plan\n## Items\nx\n', None),
+                ('', None)):
+            with self.subTest(plan=plan):
+                self.write('.impl/demo/PLAN.md', plan)
+                field = ', Decisions at lines %s' % found if found else ''
+                self.assertEqual(self.prompt('f1', '--qa')[1], mode % (
+                    'code', self.root, self.root, self.impl, field, ' Lane: %s/f1.md.' % self.impl))
+                self.assertEqual(self.prompt('code', '--qa')[1], mode % (
+                    'code', self.root, self.root, self.impl, '', ' Lane: all.'))
+                self.assertEqual(self.prompt('final', '--qa')[1], mode % (
+                    'final', self.root, self.root, self.impl, '', ''))
 
     def test_code_qa_retest(self):
         out = self.prompt('f1', '--qa', '--retest', 'QA-f1-01, QA-f1-02')
