@@ -41,7 +41,7 @@ RANGE = re.compile(r'(.+?):([0-9]{1,18})(?:-([0-9]{1,18}))?', re.S)
 FENCE = re.compile(r'\s*(`{3,})([^`]*)$')
 HEADING = re.compile(r'##? ')
 IDENTIFIER = re.compile(r'[A-Za-z_][A-Za-z0-9_.]*')
-SKIPPED =re.compile(r'[\[:]|.*[\s<>$*|]', re.S)
+SKIPPED = re.compile(r'[\[:]|.*[\s<>$*|]', re.S)
 LOCATIONS, REFERENCES = '## Locations', '## Code references'
 
 
